@@ -1,4 +1,5 @@
 .cache/
 node_modules/
-# The jsr CLI regenerates this when it publishes.
-deno.lock
+dist/
+# npm pack output.
+*.tgz

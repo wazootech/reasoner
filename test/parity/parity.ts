@@ -21,8 +21,8 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import type { Quad, Term } from "@rdfjs/types";
 import { InferenceEngine } from "rdfjs-inference-engine";
-import { parseTurtleQuads } from "@wazoo/sparql-engine/parser";
-import { dataFactory, termKey } from "@wazoo/sparql-engine/term";
+import { parseTurtleQuads } from "@wazootech/sparql-engine/parser";
+import { dataFactory, termKey } from "@wazootech/sparql-engine/term";
 import { COMPLEMENT_PREFIX, Reasoner } from "@/mod.ts";
 
 const RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";

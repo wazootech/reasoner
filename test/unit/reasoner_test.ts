@@ -1,7 +1,7 @@
 import { assert, assertEquals, assertFalse } from "../asserts.ts";
 import { test } from "node:test";
-import { parseTurtleQuads } from "@wazoo/sparql-engine/parser";
-import { dataFactory } from "@wazoo/sparql-engine/term";
+import { parseTurtleQuads } from "@wazootech/sparql-engine/parser";
+import { dataFactory } from "@wazootech/sparql-engine/term";
 import type { Quad } from "@rdfjs/types";
 import { DERIVED_GRAPH, Reasoner, type ReasonerOptions } from "@/mod.ts";
 

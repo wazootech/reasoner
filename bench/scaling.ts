@@ -25,7 +25,7 @@ import { readFileSync } from "node:fs";
 import process from "node:process";
 import { parseArgs } from "node:util";
 import type { Quad } from "@rdfjs/types";
-import { dataFactory } from "@wazoo/sparql-engine/term";
+import { dataFactory } from "@wazootech/sparql-engine/term";
 import { Reasoner } from "@/mod.ts";
 
 const EX = "https://bench.example/";

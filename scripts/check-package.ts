@@ -1,0 +1,132 @@
+/**
+ * check-package installs the published form of this package into an empty
+ * project and uses it the way a consumer would: it reasons over a small graph
+ * on Node.js, Bun and Deno, and the types compile without `skipLibCheck`. The
+ * source tests cannot see a missing file or a wrong `exports` path.
+ *
+ * Usage: `bun scripts/check-package.ts [target]`. The target is a tarball path
+ * or a registry spec such as `<package name>@<version>`. Without one, it packs
+ * the current `dist/`, so run `bun run build` first.
+ */
+import { deepStrictEqual } from "node:assert/strict";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import process from "node:process";
+import { runTool } from "./run-tool.ts";
+
+/** VALUES and TYPES are every name the package must export. */
+const VALUES =
+  "AXIOMS COMPLEMENT_PREFIX DERIVED_GRAPH Engine OWL2RL_RULES Reasoner Variable atom bind filter variables".split(
+    " ",
+  );
+const TYPES =
+  "AtomPattern BodyPattern BuiltinContext BuiltinPattern ClosureView CustomRule EngineOptions EngineStatistics GraphMode Inconsistency ReasonerOptions RetractOptions Rule RuleArgument Triple TriplePattern".split(
+    " ",
+  );
+
+interface Manifest {
+  name: string;
+  version: string;
+}
+
+const repository = resolve(import.meta.dirname, "..");
+const readManifest = (folder: string) =>
+  JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as Manifest;
+const { name } = readManifest(repository);
+const project = mkdtempSync(join(tmpdir(), "check-package-"));
+
+/** installTarget installs the argument, or a fresh pack, into the project. */
+function installTarget(argument: string | undefined): void {
+  let target = argument;
+  if (target === undefined) {
+    const pack = ["pack", "--silent", "--pack-destination", project];
+    target = join(project, runTool(repository, "npm", pack));
+  } else if (!target.startsWith(`${name}@`)) {
+    target = resolve(target);
+  }
+  writeFileSync(
+    join(project, "package.json"),
+    '{"private":true,"type":"module"}',
+  );
+  // Without --prefer-online, a retry reuses npm's 5-minute-old listing.
+  const flags = ["--prefer-online", "--no-audit", "--no-fund"];
+  runTool(project, "npm", ["install", ...flags, target]);
+}
+
+/**
+ * assertTypes compiles an import of every exported name, with strict settings.
+ * The quads come from `sparql-engine`, to prove that its types fit.
+ */
+function assertTypes(): void {
+  writeFileSync(
+    join(project, "types.ts"),
+    `import type { ${[...VALUES, ...TYPES].join(", ")} } from "${name}";
+import * as api from "${name}";
+import { parseTurtleQuads } from "@wazootech/sparql-engine/parser";
+const { x, y } = api.variables();
+export const rule: api.CustomRule = { name: "r", body: [[x, y, x]], inconsistent: [x] };
+const reasoner = new api.Reasoner({ rules: [rule] });
+reasoner.add(parseTurtleQuads("<http://a.example/s> a <http://a.example/T> ."));
+export const problems: api.Inconsistency[] = reasoner.inconsistencies();
+`,
+  );
+  const flags =
+    "--noEmit --strict --module nodenext --target es2022 --lib es2022 --skipLibCheck false";
+  const compiler = join(repository, "node_modules/typescript/bin/tsc");
+  runTool(project, "node", [compiler, ...flags.split(" "), "types.ts"]);
+  runTool(project, "deno", ["check", "types.ts"]);
+}
+
+/** probeFromRegistry loads the package through Deno's own npm client. */
+function probeFromRegistry(version: string): string {
+  const empty = join(project, "deno");
+  mkdirSync(empty);
+  copyFileSync(join(project, "probe.mjs"), join(empty, "probe.mjs"));
+  // Deno skips day-old releases by default, and this one is minutes old.
+  const flags =
+    "run --no-config --node-modules-dir=none --minimum-dependency-age=0";
+  const probe = ["probe.mjs", `npm:${name}@${version}`];
+  return runTool(empty, "deno", [...flags.split(" "), ...probe]);
+}
+
+function check(argument: string | undefined): void {
+  installTarget(argument);
+  assertTypes();
+
+  const source = join(repository, "scripts/package-probe.mjs");
+  copyFileSync(source, join(project, "probe.mjs"));
+  const probe = ["probe.mjs", name];
+  const expected = runTool(project, "node", probe);
+  const { exports } = JSON.parse(expected) as { exports: string[] };
+  deepStrictEqual(exports, VALUES, "the package's exports changed");
+  const seen: Record<string, string> = {
+    bun: runTool(project, "bun", probe),
+    deno: runTool(project, "deno", ["run", ...probe]),
+  };
+  const { version } = readManifest(join(project, "node_modules", name));
+  if (argument?.startsWith(`${name}@`)) {
+    seen["deno (npm:)"] = probeFromRegistry(version);
+  }
+  for (const [runtime, output] of Object.entries(seen)) {
+    if (output === expected) continue;
+    throw new Error(`${runtime} differs from node:\n${output}\n${expected}`);
+  }
+  console.log(expected);
+  console.log(
+    `${name}@${version}: the types compile, and node, ${Object.keys(seen).join(", ")} agree.`,
+  );
+}
+
+try {
+  check(process.argv[2]);
+} finally {
+  rmSync(project, { recursive: true, force: true });
+}

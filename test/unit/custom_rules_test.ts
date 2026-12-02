@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertFalse, assertThrows } from "../asserts.ts";
 import { test } from "node:test";
-import { dataFactory as df } from "@wazoo/sparql-engine/term";
+import { dataFactory as df } from "@wazootech/sparql-engine/term";
 import type { Quad } from "@rdfjs/types";
 import { type CustomRule, Reasoner, variables } from "@/mod.ts";
 

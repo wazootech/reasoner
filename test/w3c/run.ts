@@ -27,7 +27,7 @@ import process from "node:process";
 import type { Quad, Term } from "@rdfjs/types";
 import { parseArgs } from "node:util";
 import { RdfXmlParser } from "rdfxml-streaming-parser";
-import { dataFactory, termKey } from "@wazoo/sparql-engine/term";
+import { dataFactory, termKey } from "@wazootech/sparql-engine/term";
 import { Reasoner } from "@/mod.ts";
 import { functionalSyntaxToQuads } from "./functional-syntax.ts";
 
