@@ -23,7 +23,7 @@
 //
 // Seeded, so every failure is reproducible.
 import type { Quad } from "@rdfjs/types";
-import { dataFactory as df } from "@wazoo/sparql-engine/term";
+import { dataFactory as df } from "@wazootech/sparql-engine/term";
 import { type CustomRule, Reasoner, variables } from "@/mod.ts";
 import { isSkolemTerm } from "@/owl2rl/rules.ts";
 

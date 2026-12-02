@@ -1,5 +1,5 @@
 import type { Term } from "@rdfjs/types";
-import { dataFactory } from "@wazoo/sparql-engine/term";
+import { dataFactory } from "@wazootech/sparql-engine/term";
 import { INCONSISTENCY, NONE, OWL2RL_RULES, TRIPLE } from "@/owl2rl/rules.ts";
 import { atom, type Rule, type RuleArgument, Variable } from "@/rule.ts";
 

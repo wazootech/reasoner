@@ -1,10 +1,10 @@
-# @wazoo/reasoner
+# @wazootech/reasoner
 
 An OWL 2 RL reasoner over RDF/JS quad stores, built alongside
-[`@wazoo/sparql-engine`](https://github.com/wazootech/sparql-engine).
+[`@wazootech/sparql-engine`](https://github.com/wazootech/sparql-engine).
 
-**Status: 0.4.1.** The OWL 2 RL ruleset, the semi-naive engine, `owl:sameAs` as
-a union-find, incremental additions (`extend`) and retraction (`retract`) work,
+**Status.** The OWL 2 RL ruleset, the semi-naive engine, `owl:sameAs` as a
+union-find, incremental additions (`extend`) and retraction (`retract`) work,
 and `bun run test:differential` finds no difference between `extend` or
 `retract` and a fresh run on 5,000 random graphs. Worlds uses it for opt-in
 inference on the Cloudflare backend: derived quads are stored in their own
@@ -13,16 +13,30 @@ column and skipped by search reindexing
 to [#53](https://github.com/wazootech/worlds-cloudflare/pull/53),
 [#56](https://github.com/wazootech/worlds-cloudflare/pull/56)). The Wiki
 switched from `rdfjs-inference-engine` to this package in
-[wazootech/wiki#418](https://github.com/wazootech/wiki/pull/418) and pins 0.4.0
-([wazootech/wiki#420](https://github.com/wazootech/wiki/pull/420)). The plan is
+[wazootech/wiki#418](https://github.com/wazootech/wiki/pull/418). The plan is
 [wazootech/reasoner#1](https://github.com/wazootech/reasoner/issues/1); the
 evidence for it is in
 [wazootech/wiki#414](https://github.com/wazootech/wiki/issues/414).
 
+## Install
+
+```sh
+npm install @wazootech/reasoner     # Node.js 22 or newer
+bun add @wazootech/reasoner         # Bun
+deno add npm:@wazootech/reasoner    # Deno
+```
+
+Deno waits a day before it installs a new release. To get one sooner, add
+`--minimum-dependency-age=0` to the command.
+
+Versions up to 0.4.3 were published on JSR as `@wazoo/reasoner`. Only the name
+and the registry changed: every export is the same. Don't use the two names in
+one app, because they load two copies of `sparql-engine`.
+
 ## Usage
 
 ```ts
-import { Reasoner } from "@wazoo/reasoner";
+import { Reasoner } from "@wazootech/reasoner";
 
 const reasoner = new Reasoner();
 reasoner.add(quads); // RDF/JS quads; the graph term names the graph (see below)
@@ -70,7 +84,7 @@ Register Datalog-style rules over triple patterns, in the constructor or with
 RDF/JS term or a variable from `variables()`.
 
 ```ts
-import { Reasoner, variables } from "@wazoo/reasoner";
+import { Reasoner, variables } from "@wazootech/reasoner";
 
 const { x, y, z } = variables();
 const reasoner = new Reasoner({
@@ -110,6 +124,9 @@ reasoner.addRule(anotherRule); // also fine after run(); recomputes once
 ## Testing
 
 - `bun run ci`: format, lint, type-check, unit tests.
+- `bun run build && bun run check:package`: builds the npm package, installs it
+  in an empty project, and uses it on Node.js, Bun and Deno, which must all be on
+  your PATH.
 - `bun run test:parity`: the closure against the Wiki's current engine
   (`rdfjs-inference-engine`), triple for triple, on the corpora in
   `test/parity/corpora/`. Every difference must be a documented divergence.
@@ -190,6 +207,20 @@ Worlds needs to reason about a change (Δ) against an existing closure.
 
 ## Relationship to `sparql-engine`
 
-A separate package that depends on `@wazoo/sparql-engine`'s term model. Querying
-and reasoning have different specifications, test suites, and release cadences,
-so neither forces a release of the other.
+A separate package that depends on `@wazootech/sparql-engine`'s term model.
+Querying and reasoning have different specifications, test suites, and release
+cadences, so neither forces a release of the other.
+
+## Releases
+
+Every merge to `main` runs the Publish workflow. It checks the packed file on
+Node.js, Bun and Deno, and publishes that same file to npm **only when
+`package.json`'s `version` is not on npm yet**. To release, bump `version` (a
+patch, unless the change breaks callers) in the pull request that should publish.
+A version with a suffix, such as `0.5.0-rc.0`, goes to the `next` tag instead of
+`latest`.
+
+npm accepts the publish because this repository's `publish.yml` is the package's
+trusted publisher, so there is no npm token to store or rotate. After publishing,
+a second job installs the new version from npm and checks it. If only that job
+fails, re-run it on its own.

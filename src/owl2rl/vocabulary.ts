@@ -1,5 +1,5 @@
 import type { NamedNode } from "@rdfjs/types";
-import { dataFactory } from "@wazoo/sparql-engine/term";
+import { dataFactory } from "@wazootech/sparql-engine/term";
 
 /** RDF_NS is the RDF namespace IRI. */
 export const RDF_NS = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";

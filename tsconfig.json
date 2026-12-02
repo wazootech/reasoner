@@ -13,5 +13,5 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "test", "bench", "pilot", "scripts"]
+  "include": ["src", "test", "bench", "pilot", "scripts", "tsdown.config.ts"]
 }

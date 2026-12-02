@@ -28,7 +28,7 @@
  * its ordered member pairs.
  */
 import type { Literal, NamedNode, Term } from "@rdfjs/types";
-import { dataFactory, termKey } from "@wazoo/sparql-engine/term";
+import { dataFactory, termKey } from "@wazootech/sparql-engine/term";
 import {
   isInstanceOf,
   isInvalidFor,

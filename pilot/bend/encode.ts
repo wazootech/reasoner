@@ -6,7 +6,7 @@
  * terms are ignored: the pilot reasons over one union graph.
  */
 import type { Quad } from "@rdfjs/types";
-import { dataFactory } from "@wazoo/sparql-engine/term";
+import { dataFactory } from "@wazootech/sparql-engine/term";
 import { TermDictionary } from "@/term-dictionary.ts";
 
 const RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";

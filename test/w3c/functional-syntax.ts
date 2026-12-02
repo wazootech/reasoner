@@ -5,7 +5,7 @@
  * pass or fail for a construct the converter silently dropped.
  */
 import type { BlankNode, NamedNode, Quad, Term } from "@rdfjs/types";
-import { dataFactory as df } from "@wazoo/sparql-engine/term";
+import { dataFactory as df } from "@wazootech/sparql-engine/term";
 
 const RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const RDFS = "http://www.w3.org/2000/01/rdf-schema#";

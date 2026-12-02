@@ -1,5 +1,5 @@
 import type { Term } from "@rdfjs/types";
-import { termKey } from "@wazoo/sparql-engine/term";
+import { termKey } from "@wazootech/sparql-engine/term";
 
 /**
  * TermDictionary interns RDF/JS terms as small integers, so facts are arrays

@@ -1,5 +1,5 @@
 import type { NamedNode, Quad, Term } from "@rdfjs/types";
-import { dataFactory, termKey } from "@wazoo/sparql-engine/term";
+import { dataFactory, termKey } from "@wazootech/sparql-engine/term";
 import {
   compileCustomRule,
   type CustomRule,
