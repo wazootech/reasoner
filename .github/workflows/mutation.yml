@@ -3,6 +3,7 @@ name: Mutation tests
 # Stryker makes small changes to the code and runs the tests after each one. A
 # change that no test notices is a gap in the tests. This only reports: the score
 # is in the run's summary, and the report that shows each gap is an artifact.
+# There is one job per area of stryker.config.mjs.
 on:
   schedule:
     - cron: "17 7 * * 1"
@@ -10,7 +11,7 @@ on:
   # Also when this setup itself changes.
   pull_request:
     paths:
-      - stryker.config.json
+      - stryker.config.mjs
       - .github/workflows/mutation.yml
 
 permissions:
@@ -22,8 +23,15 @@ concurrency:
 
 jobs:
   mutation:
+    name: mutation (${{ matrix.area }})
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        area: [datatypes, rules, reasoner, engine]
+    env:
+      MUTATION_AREA: ${{ matrix.area }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -41,10 +49,10 @@ jobs:
             | ([$all[] | select(. == "Killed" or . == "Timeout")] | length) as $caught
             | ([$all[] | select(. == "Survived" or . == "NoCoverage")] | length) as $missed
             | if $caught + $missed == 0 then error("no mutants ran") else . end
-            | "The tests noticed \($caught) of \($caught + $missed) changes (\($caught * 1000 / ($caught + $missed) | round / 10)%)."
+            | "\(env.MUTATION_AREA): the tests noticed \($caught) of \($caught + $missed) changes (\($caught * 1000 / ($caught + $missed) | round / 10)%)."
           ' reports/mutation/mutation.json | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: mutation-report
+          name: mutation-report-${{ matrix.area }}
           path: reports/mutation
           if-no-files-found: error
