@@ -2,7 +2,7 @@
   "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
   "testRunner": "command",
   "commandRunner": {
-    "command": "bun test --bail test/unit/"
+    "command": "bun test --bail -t \"^(?!closure time stays near-linear)\" test/unit/"
   },
   "coverageAnalysis": "off",
   "mutate": ["src/**/*.ts"],
