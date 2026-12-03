@@ -8,6 +8,11 @@ this repo's specifics:
 
 - Set up with `bun install`. Before pushing, run `bun run ci` (format, lint,
   type check, tests); CI runs it on every pull request and push to `main`. Bun 1.4.5 or newer.
+- `bun run mutation` finds gaps in the tests: Stryker changes the code in small ways
+  and lists every change that no test notices. It runs each week
+  ([`mutation.yml`](.github/workflows/mutation.yml)) and only reports. Locally, run
+  one file: `bun run mutation --mutate src/relation.ts`. Some survivors behave
+  the same as the original, so don't write a test just to raise the score.
 - Oxlint enforces `no-explicit-any` and `ban-ts-comment` (no `@ts-ignore`), and
   `tsconfig.json` sets `strict: true`.
 - `secret-scan.yml` runs gitleaks on every pull request and push to `main`;

@@ -52,6 +52,7 @@
     "bench:check": "bun bench/scaling.ts --check --profile sameas --sizes 4e3,8e3,1.6e4,3.2e4 && bun bench/scaling.ts --check --profile equality --sizes 4e3,8e3,1.6e4 && bun bench/scaling.ts --check --profile delete --sizes 4e3,8e3,1.6e4,3.2e4 && bun bench/scaling.ts --check --profile fpliteral --sizes 2e3,8e3,3.2e4",
     "build": "tsdown",
     "check:package": "bun scripts/check-package.ts",
+    "mutation": "stryker run",
     "ci": "bun run fmt:check && bun run lint && bun run check && bun run test"
   },
   "dependencies": {
@@ -59,6 +60,7 @@
     "@wazootech/sparql-engine": "^0.5.8"
   },
   "devDependencies": {
+    "@stryker-mutator/core": "10.1.1",
     "@types/node": "^22.10.0",
     "oxlint": "1.95.0",
     "rdfjs-inference-engine": "0.2.2",
