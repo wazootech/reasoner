@@ -30,18 +30,21 @@
 import type { Literal, NamedNode, Term } from "@rdfjs/types";
 import { dataFactory, termKey } from "@wazootech/sparql-engine/term";
 import {
+  isPlainString,
+  literalsOf,
+  someValuesDiffer,
+} from "@/owl2rl/class-literals.ts";
+import {
   isInstanceOf,
   isInvalidFor,
   literalDatatype,
   valueKey,
-  valuesDiffer,
 } from "@/owl2rl/datatypes.ts";
 import { OWL, RDF, RDFS, XSD } from "@/owl2rl/vocabulary.ts";
 import {
   atom,
   type AtomPattern,
   bind,
-  type BuiltinContext,
   filter,
   type Rule,
   type RuleArgument,
@@ -114,26 +117,6 @@ function inconsistent(name: string, ...terms: RuleArgument[]): AtomPattern {
   return atom(INCONSISTENCY, dataFactory.literal(name), ...padded);
 }
 
-/** literalsOf yields the members of `id`'s class that are literals. */
-function* literalsOf(
-  id: number,
-  context: BuiltinContext,
-): Generator<[number, Literal]> {
-  for (const member of context.members(context.find(id))) {
-    const term = context.term(member);
-    if (term.termType === "Literal") yield [member, term];
-  }
-}
-
-/**
- * isPlainString is `true` for the datatypes the old ruleset typed directly
- * instead of indexing them for value comparison.
- */
-function isPlainString(literal: Literal): boolean {
-  const datatype = literalDatatype(literal);
-  return datatype === XSD.string.value || datatype === RDF.langString.value;
-}
-
 const literalMember = bind(
   "literal-member",
   [v.lt],
@@ -151,25 +134,6 @@ const stringMember = (datatype: NamedNode) =>
       if (literalDatatype(literal) === datatype.value) yield [member];
     }
   });
-
-/** someValuesDiffer: some non-string literals of the two classes differ. */
-function someValuesDiffer(
-  left: number,
-  right: number,
-  context: BuiltinContext,
-  strings: boolean,
-): boolean {
-  for (const [, a] of literalsOf(left, context)) {
-    if (isPlainString(a) !== strings) continue;
-    if (strings && literalDatatype(a) !== XSD.string.value) continue;
-    for (const [, b] of literalsOf(right, context)) {
-      if (isPlainString(b) !== strings) continue;
-      if (strings && literalDatatype(b) !== XSD.string.value) continue;
-      if (valuesDiffer(a, b)) return true;
-    }
-  }
-  return false;
-}
 
 /** complementSkolem names the complement class of `named`. */
 export function complementSkolem(named: Term): NamedNode {

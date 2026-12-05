@@ -8,7 +8,6 @@
  * about added triples against a closure that is already computed.
  */
 export {
-  type ClosureView,
   DERIVED_GRAPH,
   type GraphMode,
   type Inconsistency,
@@ -17,6 +16,8 @@ export {
   type RetractOptions,
   type Triple,
 } from "@/reasoner.ts";
+export { type ClosureView } from "@/closure-view.ts";
+export { ReasonerLimitError, type ReasonerLimits } from "@/limits.ts";
 export { type CustomRule, type TriplePattern } from "@/custom-rule.ts";
 export { Engine, type EngineOptions, type EngineStatistics } from "@/engine.ts";
 export {

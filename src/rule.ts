@@ -20,13 +20,15 @@ export interface AtomPattern {
 
 /**
  * BuiltinContext is what a builtin may read: the terms behind ids, and the
- * current equality classes.
+ * current equality classes. `work` counts steps toward the reasoner's limit of
+ * work, for a builtin that does more than read.
  */
 export interface BuiltinContext {
   term(id: number): Term;
   id(term: Term): number;
   find(id: number): number;
   members(root: number): readonly number[];
+  work(steps: number): void;
 }
 
 /**
