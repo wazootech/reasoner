@@ -26,10 +26,10 @@ jobs:
           # as a ceiling (split pending, wazootech/workspace#50). This list only shrinks.
           cat > "$RUNNER_TEMP/allow" <<'ALLOW'
           bench/scaling.ts 187
-          src/engine.ts 487
-          src/owl2rl/datatypes.ts 677
-          src/owl2rl/rules.ts 1150
-          src/reasoner.ts 647
+          src/engine.ts 466
+          src/owl2rl/datatypes.ts 674
+          src/owl2rl/rules.ts 1120
+          src/reasoner.ts 614
           test/differential/differential.ts 605
           test/unit/reasoner_test.ts 574
           test/unit/rules_test.ts 534

@@ -1,56 +1,23 @@
 import type { Term } from "@rdfjs/types";
 import { Equality } from "@/equality.ts";
+import { type Holding, Meter, type ReasonerLimits } from "@/limits.ts";
+import {
+  type CompiledAtom,
+  type CompiledRule,
+  type CompiledStep,
+  plan,
+  type Seed,
+  variablesOf,
+} from "@/plan.ts";
 import { type Fact, Relation } from "@/relation.ts";
 import {
   type AtomPattern,
   type BuiltinContext,
-  type BuiltinPattern,
   type Rule,
   Variable,
 } from "@/rule.ts";
+import { readWork } from "@/term-size.ts";
 import { TermDictionary } from "@/term-dictionary.ts";
-
-/**
- * A compiled argument: a term id when `>= 0`, else variable slot `-arg - 1`.
- */
-type CompiledArgument = number;
-
-interface CompiledAtom {
-  readonly kind: "atom";
-  readonly relation: Relation;
-  readonly args: readonly CompiledArgument[];
-}
-
-interface CompiledBuiltin {
-  readonly kind: "builtin";
-  readonly name: string;
-  readonly inputs: readonly number[];
-  readonly outputs: readonly number[];
-  readonly run: BuiltinPattern["run"];
-}
-
-type CompiledStep = CompiledAtom | CompiledBuiltin;
-
-interface CompiledRule {
-  readonly name: string;
-  readonly slots: number;
-  readonly head: readonly CompiledAtom[];
-  /** plans[i] joins the rest of the body after seeding body atom `atoms[i]`. */
-  readonly seeds: readonly Seed[];
-}
-
-interface Seed {
-  readonly atom: CompiledAtom;
-  readonly plan: readonly CompiledStep[];
-  /**
-   * keyColumn is a column the seed atom fixes to a constant (its predicate,
-   * when it has one), or -1. A round only offers the seed the delta facts
-   * that hold that constant there.
-   */
-  readonly keyColumn: number;
-  /** guards are the other body atoms, each of which a firing must match. */
-  readonly guards: readonly CompiledAtom[];
-}
 
 /** EngineOptions configure the relation that carries `owl:sameAs`. */
 export interface EngineOptions {
@@ -66,6 +33,11 @@ export interface EngineOptions {
    * the surviving representative are re-seeded, as renamed facts are.
    */
   readonly contentTerm?: (term: Term) => boolean;
+  /**
+   * limits bound what the engine may use. Facts given to {@link Engine.add}
+   * don't count as derived. The engine can't be used once it reached one.
+   */
+  readonly limits?: ReasonerLimits;
 }
 
 /** EngineStatistics summarize the work of the runs so far. */
@@ -110,8 +82,18 @@ export class Engine {
   #constantRoots = new Set<number>();
   #context: BuiltinContext;
   #recorded: Fact[] | undefined;
+  #meter: Meter;
+  #holding: Holding;
+  /** #roundWork is the steps a round takes however little there is to do. */
+  #roundWork = 0;
 
-  constructor(rules: readonly Rule[], options: EngineOptions) {
+  constructor(
+    rules: readonly Rule[],
+    options: EngineOptions,
+    meter: Meter = new Meter(options.limits),
+  ) {
+    this.#meter = meter;
+    this.#holding = meter.hold();
     for (const [name, arity] of Object.entries(options.relations)) {
       this.#relations.set(name, new Relation(name, arity));
     }
@@ -119,12 +101,26 @@ export class Engine {
     this.#sameAs = this.terms.id(options.sameAs);
     this.#contentTerm = options.contentTerm;
     this.#context = {
-      term: (id) => this.terms.term(id),
-      id: (term) => this.terms.id(term),
+      term: (id) => {
+        const term = this.terms.term(id);
+        meter.work(readWork(term));
+        return term;
+      },
+      id: (term) => {
+        const known = this.terms.size;
+        const id = this.terms.id(term);
+        if (id === known) this.#holding.mint(term);
+        return id;
+      },
       find: (id) => this.equality.find(id),
-      members: (root) => this.equality.members(root),
+      work: (steps) => meter.work(steps),
+      members: (root) => {
+        meter.work(this.equality.members(root).length);
+        return this.equality.members(root);
+      },
     };
     this.#rules = rules.map((rule) => this.#compile(rule));
+    for (const rule of this.#rules) this.#roundWork += rule.seeds.length;
   }
 
   /** clock is the tick the next stored fact will carry. */
@@ -157,7 +153,13 @@ export class Engine {
    * returns `true` if it was new.
    */
   add(relation: string, args: readonly number[]): boolean {
-    return this.#store(this.relation(relation), args);
+    this.#meter.check();
+    return this.#store(this.relation(relation), args, true);
+  }
+
+  /** release stops counting what this engine holds, when it is dropped. */
+  release(): void {
+    this.#holding.release();
   }
 
   /** record starts collecting every fact stored from now on. */
@@ -196,13 +198,21 @@ export class Engine {
    * purge retires `facts` (from {@link Engine.mentioning}) and splits the
    * equality classes of `ids` back into single terms, leaving the engine as
    * if those terms had never been mentioned. Assert their facts again and
-   * {@link Engine.run} to rebuild what remains true of them.
+   * {@link Engine.run} to rebuild what remains true of them. At most `given` of
+   * the facts were asserted; the others no longer count as held.
    */
-  purge(ids: ReadonlySet<number>, facts: Map<Relation, Set<Fact>>): void {
+  purge(
+    ids: ReadonlySet<number>,
+    facts: Map<Relation, Set<Fact>>,
+    given = 0,
+  ): void {
     this.#clock++;
+    let derived = -given;
     for (const [relation, group] of facts) {
+      derived += group.size;
       for (const fact of group) relation.retire(fact, this.#clock);
     }
+    this.#holding.retire(Math.max(0, derived));
     for (const relation of this.#relations.values()) {
       for (const id of ids) relation.forget(id);
     }
@@ -216,8 +226,10 @@ export class Engine {
 
   /** run evaluates the rules until no round derives a new fact. */
   run(): void {
+    this.#meter.check();
     this.#settle();
     while (this.#delta.size > 0) {
+      this.#meter.work(this.#roundWork);
       this.statistics.rounds++;
       const delta = this.#delta;
       const grouped = new Map<Relation, Map<number, Fact[]>[]>();
@@ -230,6 +242,7 @@ export class Engine {
           const facts = this.#seedFacts(delta, grouped, seed);
           if (facts === undefined) continue;
           for (const fact of facts) {
+            this.#meter.work(1);
             if (fact.diedAt !== Infinity) continue;
             const bound = this.#unify(seed.atom, fact.args, binding);
             if (bound === null) continue;
@@ -258,7 +271,9 @@ export class Engine {
         const arg = atom.args[column]!;
         if (arg < 0) continue;
         const facts = atom.relation.column(column, this.equality.find(arg));
-        if (!facts.some((fact) => fact.diedAt === Infinity)) return false;
+        const live = facts.findIndex((fact) => fact.diedAt === Infinity);
+        this.#meter.work(live === -1 ? facts.length : live);
+        if (live === -1) return false;
       }
     }
     return true;
@@ -281,6 +296,7 @@ export class Engine {
     let groups = columns[seed.keyColumn];
     if (groups === undefined) {
       groups = new Map();
+      this.#meter.work(facts.length);
       for (const fact of facts) {
         const id = fact.args[seed.keyColumn]!;
         const group = groups.get(id);
@@ -293,7 +309,7 @@ export class Engine {
     return groups.get(constant);
   }
 
-  #store(relation: Relation, args: readonly number[]): boolean {
+  #store(relation: Relation, args: readonly number[], given = false): boolean {
     const equality = this.equality;
     const canonical = args.map((id) => equality.find(id));
     if (
@@ -334,6 +350,7 @@ export class Engine {
     }
     const fact = relation.insert(canonical, this.#clock);
     if (fact === undefined) return false;
+    if (!given) this.#holding.store();
     this.#recorded?.push(fact);
     this.statistics.derivations++;
     const pending = this.#delta.get(relation);
@@ -362,6 +379,7 @@ export class Engine {
       for (const relation of this.#relations.values()) {
         for (let column = 0; column < relation.arity; column++) {
           for (const fact of relation.column(column, absorbed)) {
+            this.#meter.work(1);
             if (fact.diedAt !== Infinity) continue;
             relation.retire(fact, this.#clock);
             this.#store(relation, fact.args);
@@ -381,6 +399,7 @@ export class Engine {
       for (const relation of this.#relations.values()) {
         for (let column = 0; column < relation.arity; column++) {
           for (const fact of relation.column(column, root)) {
+            this.#meter.work(1);
             if (
               fact.diedAt !== Infinity ||
               fact.bornAt >= this.#clock ||
@@ -416,6 +435,7 @@ export class Engine {
     if (current.kind === "builtin") {
       const inputs = current.inputs.map((slot) => binding[slot]!);
       for (const outputs of current.run(inputs, this.#context)) {
+        this.#meter.work(1);
         const bound: number[] = [];
         let ok = true;
         for (let index = 0; index < current.outputs.length; index++) {
@@ -450,6 +470,7 @@ export class Engine {
     const facts = current.relation.lookup(mask, values);
     for (let index = 0; index < facts.length; index++) {
       const fact = facts[index]!;
+      this.#meter.work(1);
       if (fact.diedAt !== Infinity) continue;
       const bound = this.#unify(current, fact.args, binding);
       if (bound === null) continue;
@@ -569,52 +590,4 @@ export class Engine {
 function undo(bound: number[], binding: number[]): null {
   for (const slot of bound) binding[slot] = UNBOUND;
   return null;
-}
-
-function variablesOf(step: CompiledStep): number[] {
-  if (step.kind === "builtin") return [...step.inputs, ...step.outputs];
-  return step.args.filter((arg) => arg < 0).map((arg) => -arg - 1);
-}
-
-/**
- * plan orders the remaining body after a seed: a builtin as soon as its
- * inputs are bound, otherwise the atom with the most bound columns (ties keep
- * the rule's written order, so rules list their schema atoms first).
- */
-function plan(
-  name: string,
-  seed: CompiledAtom,
-  rest: CompiledStep[],
-): CompiledStep[] {
-  const bound = new Set(variablesOf(seed));
-  const ordered: CompiledStep[] = [];
-  const remaining = rest.slice();
-  while (remaining.length > 0) {
-    let chosen = remaining.findIndex(
-      (step) =>
-        step.kind === "builtin" &&
-        step.inputs.every((input) => bound.has(input)),
-    );
-    if (chosen === -1) {
-      let best = -1;
-      for (let index = 0; index < remaining.length; index++) {
-        const step = remaining[index]!;
-        if (step.kind !== "atom") continue;
-        const score = step.args.filter(
-          (arg) => arg >= 0 || bound.has(-arg - 1),
-        ).length;
-        if (score > best) {
-          best = score;
-          chosen = index;
-        }
-      }
-    }
-    if (chosen === -1) {
-      throw new Error(`Rule ${name}: a builtin's inputs are never bound`);
-    }
-    const [step] = remaining.splice(chosen, 1);
-    ordered.push(step!);
-    for (const variable of variablesOf(step!)) bound.add(variable);
-  }
-  return ordered;
 }

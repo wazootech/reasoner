@@ -71,6 +71,10 @@ only a combination of graphs entails it. `has(s, p, o, graph?)` takes the graph
 too, `inconsistencies()` names the graph (or the derived graph) whose closure
 violates each rule, and `extend` and `retract` return quads with their graphs. A
 triple asserted in two graphs stays asserted until it is retracted from both.
+A change can move an entailed triple from one graph to another, which `extend`
+and `retract` don't list. `update(deletions, insertions)` makes both changes and
+returns `{ removed, added }`, moves included, so a copy of the closure kept
+elsewhere stays the same as the closure.
 
 With more than one graph, per-graph mode also computes the closure of each graph
 alone (lazily, once per change) and `extend`/`retract` diff the listings, so
@@ -120,6 +124,32 @@ reasoner.addRule(anotherRule); // also fine after run(); recomputes once
 - An invalid rule throws an `Error`: unbound head variable, empty body, no head
   and no `inconsistent`, a literal or blank-node head predicate, a duplicate
   name, or a name that is an OWL 2 RL rule name.
+
+## Limits
+
+OWL 2 RL can entail far more than it is given. Set `limits` to bound that:
+
+```ts
+const reasoner = new Reasoner({
+  limits: {
+    maxDerivedFacts: 30_000,
+    maxDerivedSize: 8_000_000,
+    maxWork: 5_000_000,
+  },
+});
+```
+
+- `maxDerivedFacts`: facts held, and quads listed by one call, beyond the quads given.
+- `maxDerivedSize`: characters of text in those quads.
+- `maxWork`: steps taken over the reasoner's lifetime. Steps are counted, not timed,
+  so this works where the clock stands still during synchronous work.
+
+There are no limits by default. A call that reaches one throws `ReasonerLimitError`,
+whose `limit` and `maximum` say which. The reasoner can't be used after that: every
+later call throws the same error, so you never read part of a closure. Make a new one.
+
+Each fact takes roughly 300 to 500 bytes. With the limits above, a run takes at most a
+few seconds. The quads you give aren't limited, so check their number and size first.
 
 ## Testing
 

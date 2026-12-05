@@ -1,6 +1,6 @@
 {
   "name": "@wazootech/reasoner",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "Derive the facts your RDF data and OWL ontologies imply, in TypeScript on Node.js, Bun and Deno: fast, incremental OWL 2 RL reasoning, plus your own rules.",
   "keywords": [
     "owl",

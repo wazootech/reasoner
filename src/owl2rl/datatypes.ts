@@ -12,6 +12,7 @@
  * ({@link datatypeFamily}), because OWL 2 keeps those value spaces disjoint.
  */
 import type { Literal } from "@rdfjs/types";
+import { withoutTrailingZeros } from "@/owl2rl/digits.ts";
 import { RDF_NS, RDFS_NS, XSD_NS } from "@/owl2rl/vocabulary.ts";
 
 const RDF_LANGSTRING = RDF_NS + "langString";
@@ -175,12 +176,13 @@ export function isInvalidFor(literal: Literal, datatype: string): boolean {
 }
 
 /**
- * valuesDiffer is `true` when two literals have comparable values that are
+ * differentValues is `true` when two parsed literal values are comparable and
  * not equal (Eyeling's `dt:differentValueFrom`).
  */
-export function valuesDiffer(left: Literal, right: Literal): boolean {
-  const a = literalValue(left);
-  const b = literalValue(right);
+export function differentValues(
+  a: DatatypeValue | null,
+  b: DatatypeValue | null,
+): boolean {
   if (!comparable(a, b)) return false;
   return !sameValue(a!, b!);
 }
@@ -189,7 +191,10 @@ function valueFor(literal: Literal, datatype: string): DatatypeValue | null {
   if (!SUPPORTED.has(datatype)) return null;
   if (datatype === RDFS_LITERAL) {
     const own = literalDatatype(literal);
-    if (!SUPPORTED.has(own) || valueFor(literal, own) === null) return null;
+    // A literal typed rdfs:Literal itself has no value: rdfs:Literal is not a
+    // datatype a literal can be spelled in.
+    if (own === RDFS_LITERAL || !SUPPORTED.has(own)) return null;
+    if (valueFor(literal, own) === null) return null;
     return { family: "literal", comparable: false };
   }
   const lexical = literal.value;
@@ -256,11 +261,8 @@ function sameValue(a: DatatypeValue, b: DatatypeValue): boolean {
     case "numeric": {
       if (b.family !== "numeric") return false;
       if (a.kind === "decimal" && b.kind === "decimal") {
-        const scale = Math.max(a.scale, b.scale);
-        return (
-          a.num * 10n ** BigInt(scale - a.scale) ===
-          b.num * 10n ** BigInt(scale - b.scale)
-        );
+        // Parsing drops trailing zeros, so equal decimals are spelled alike.
+        return a.num === b.num && a.scale === b.scale;
       }
       const left =
         a.kind === "decimal" ? Number(a.num) / 10 ** a.scale : a.value;
@@ -279,11 +281,10 @@ function sameValue(a: DatatypeValue, b: DatatypeValue): boolean {
         return false;
       }
       if (!a.hasTimezone) return a.localKey === b.localKey;
-      if (a.totalSeconds !== b.totalSeconds) return false;
-      const scale = Math.max(a.fracScale, b.fracScale);
       return (
-        a.fracNum * 10n ** BigInt(scale - a.fracScale) ===
-        b.fracNum * 10n ** BigInt(scale - b.fracScale)
+        a.totalSeconds === b.totalSeconds &&
+        a.fracNum === b.fracNum &&
+        a.fracScale === b.fracScale
       );
     }
     default:
@@ -394,7 +395,7 @@ function decimalValue(lexical: string): DatatypeValue | null {
   let [whole = "0", fraction = ""] = text.split(".");
   if (whole === "") whole = "0";
   whole = whole.replace(/^0+(?=\d)/, "");
-  fraction = fraction.replace(/0+$/, "");
+  fraction = withoutTrailingZeros(fraction);
   return {
     family: "numeric",
     kind: "decimal",
@@ -712,7 +713,7 @@ function dateTimeValue(
   } else if (hour > 23) {
     return null;
   }
-  fraction = fraction.replace(/0+$/g, "");
+  fraction = withoutTrailingZeros(fraction);
   let offsetMinutes: number | null = null;
   if (zone === "Z") offsetMinutes = 0;
   else if (zone) {
@@ -750,10 +751,10 @@ function dateTimeValue(
  * - `"1"^^xsd:integer`, `"01"^^xsd:int` and `"1.0"^^xsd:decimal` agree.
  * - Floats agree with floats and doubles with doubles (`"1.0"^^xsd:double` is
  *   `"1"^^xsd:double`), never with each other or with a decimal. +0 and -0
- *   stay distinct values, as they are in {@link valuesDiffer}.
+ *   stay distinct values, as they are in {@link differentValues}.
  * - Booleans key on their value, so `"true"` and `"1"` agree.
  *
- * ({@link valuesDiffer} still treats a decimal and a float of the same number
+ * ({@link differentValues} still treats a decimal and a float of the same number
  * as not different, as Eyeling's `dt:differentValueFrom` did; that is a
  * comparison and merges nothing.)
  */

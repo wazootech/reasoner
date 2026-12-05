@@ -24,11 +24,11 @@ import { runTool } from "./run-tool.ts";
 
 /** VALUES and TYPES are every name the package must export. */
 const VALUES =
-  "AXIOMS COMPLEMENT_PREFIX DERIVED_GRAPH Engine OWL2RL_RULES Reasoner Variable atom bind filter variables".split(
+  "AXIOMS COMPLEMENT_PREFIX DERIVED_GRAPH Engine OWL2RL_RULES Reasoner ReasonerLimitError Variable atom bind filter variables".split(
     " ",
   );
 const TYPES =
-  "AtomPattern BodyPattern BuiltinContext BuiltinPattern ClosureView CustomRule EngineOptions EngineStatistics GraphMode Inconsistency ReasonerOptions RetractOptions Rule RuleArgument Triple TriplePattern".split(
+  "AtomPattern BodyPattern BuiltinContext BuiltinPattern ClosureView CustomRule EngineOptions EngineStatistics GraphMode Inconsistency ReasonerLimits ReasonerOptions RetractOptions Rule RuleArgument Triple TriplePattern".split(
     " ",
   );
 
