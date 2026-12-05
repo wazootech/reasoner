@@ -7,6 +7,7 @@ import {
 } from "@/custom-rule.ts";
 import { type ClosureView, shown, TripleKeys } from "@/closure-view.ts";
 import { Components } from "@/components.ts";
+import { DEFAULT_KEY, graphKey, namesAxiom } from "@/graph-keys.ts";
 import { connectors, isHub } from "@/connectors.ts";
 import type { Rule } from "@/rule.ts";
 import { type Alone, GraphsAlone } from "@/graphs-alone.ts";
@@ -277,8 +278,7 @@ class Core {
     const scope =
       this.#custom.length > 0 ? undefined : this.#components.of(goneTriples);
     for (const key of gone) this.#asserted.delete(key);
-    if (scope !== undefined)
-      this.#components.reindex(scope, this.#asserted, goneTriples);
+    this.#components.reindex(this.#asserted, goneTriples);
     if (scope !== undefined && scope.size <= (options.maxScope ?? 50_000)) {
       const removed = this.#recompute(
         scope,
@@ -521,11 +521,7 @@ export interface ReasonerOptions {
   readonly limits?: ReasonerLimits;
 }
 
-const DEFAULT_KEY = termKey(dataFactory.defaultGraph());
 const DERIVED_KEY = termKey(DERIVED_GRAPH);
-
-const graphKey = (graph: Term | undefined): string =>
-  graph === undefined ? DEFAULT_KEY : termKey(graph);
 
 let baseQuads: Quad[] | undefined;
 /** axioms are the triples entailed by nothing: the axiomatic triples. */
@@ -655,7 +651,9 @@ export class Reasoner {
   ): Quad[] {
     this.#meter.check();
     const all = [...quads];
-    if (this.#diffing([])) return this.#update(all, [], view, options).removed;
+    if (this.#diffing([], all)) {
+      return this.#update(all, [], view, options).removed;
+    }
     const { gone, lost } = this.#gone(all);
     const removed = this.#union.retract(lost, view, options);
     // Labels come from the graphs as they were, so label before unregistering.
@@ -685,12 +683,17 @@ export class Reasoner {
     return { removed, added: this.extend(fresh, view) };
   }
 
-  /** #diffing is `true` when graphs can list a triple differently after a change. */
-  #diffing(insertions: readonly Triple[]): boolean {
+  /**
+   * #diffing is `true` when graphs can list a triple differently after a
+   * change: when there is more than one graph, or when an axiomatic triple
+   * changes in a named graph, which lists it beside the default graph.
+   */
+  #diffing(added: readonly Triple[], gone: readonly Triple[] = []): boolean {
     if (this.#mode !== "per-graph") return false;
     const graphs = new Set(this.#graphs.keys());
-    for (const quad of insertions) graphs.add(graphKey(quad.graph));
-    return graphs.size > 1;
+    for (const quad of added) graphs.add(graphKey(quad.graph));
+    if (graphs.size > 1) return true;
+    return namesAxiom([...added, ...gone], this.#base(), this.#keys);
   }
 
   /** #gone finds the asserted `quads`, and those no other graph asserts. */

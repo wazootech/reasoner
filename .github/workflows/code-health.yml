@@ -29,7 +29,7 @@ jobs:
           src/engine.ts 466
           src/owl2rl/datatypes.ts 674
           src/owl2rl/rules.ts 1120
-          src/reasoner.ts 614
+          src/reasoner.ts 613
           test/differential/differential.ts 605
           test/unit/reasoner_test.ts 574
           test/unit/rules_test.ts 534
