@@ -39,12 +39,15 @@ export class TripleKeys {
   }
 }
 
-/** shown is `true` when the closure view lists the triple. */
+/**
+ * shown is `true` when the closure view lists the triple. It compares terms by
+ * their parts, not with `equals`, so terms built by hand work too.
+ */
 export function shown(s: Term, p: Term, o: Term, view: ClosureView): boolean {
   if (p.termType !== "NamedNode") return false;
   if (view === "complete") return true;
   if (s.termType === "Literal") return false;
-  if (s.equals(o) && p.equals(OWL.sameAs)) return false;
+  if (p.value === OWL.sameAs.value && termKey(s) === termKey(o)) return false;
   if (isSkolemTerm(s) || isSkolemTerm(p) || isSkolemTerm(o)) return false;
-  return !(p.equals(RDF.type) && o.termType === "BlankNode");
+  return !(p.value === RDF.type.value && o.termType === "BlankNode");
 }

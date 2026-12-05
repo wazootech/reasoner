@@ -195,6 +195,54 @@ test("invalid rules are rejected with a clear error", () => {
   assertEquals(r.rules.length, 1);
 });
 
+test("an invalid term error names the pattern, the position and the value", () => {
+  const r = new Reasoner();
+  const bare = EX + "canReach";
+  const bad = (rule: Partial<CustomRule>, message: string) =>
+    assertThrows(
+      () =>
+        r.addRule({
+          name: "reach",
+          body: [[x!, ex("p"), y!]],
+          head: [[x!, ex("q"), y!]],
+          ...rule,
+        }),
+      Error,
+      message,
+    );
+  bad(
+    {
+      body: [
+        [x!, ex("p"), y!],
+        [y!, "p" as never, z!],
+      ],
+    },
+    `body pattern 2 has an invalid predicate (string "p", expected an RDF/JS term or Variable)`,
+  );
+  bad(
+    {
+      head: [
+        [x!, ex("q"), y!],
+        [x!, bare as never, y!],
+      ],
+    },
+    `head pattern 2 has an invalid predicate (string ${JSON.stringify(bare)}`,
+  );
+  bad(
+    { head: [[null as never, ex("q"), y!]] },
+    "head pattern 1 has an invalid subject (null,",
+  );
+  bad(
+    { head: [[x!, ex("q"), df.defaultGraph() as never]] },
+    `head pattern 1 has an invalid object (termType "DefaultGraph",`,
+  );
+  bad(
+    { inconsistent: [x!, 3 as never] },
+    "inconsistent term 2 is invalid (number 3,",
+  );
+  assertEquals(r.rules.length, 0);
+});
+
 test("extend sees a rule constant that is merged into another term", () => {
   // The rule names p1 and p2 as constants. Merging them makes the old fact
   // (a p1 b) match both atoms without being renamed, so extend must re-seed it.
