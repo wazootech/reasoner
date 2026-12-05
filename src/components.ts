@@ -51,34 +51,27 @@ export class Components {
 
   /**
    * of returns the keys of the asserted triples connected to `gone`, or
-   * `undefined` when `gone` touches only vocabulary terms.
+   * `undefined` when `gone` touches only vocabulary terms or holds schema.
    */
   of(gone: ReadonlyMap<string, Triple>): Set<string> | undefined {
     for (const triple of gone.values()) {
       if (!isInstance(triple)) return undefined;
     }
-    const roots = new Set<number>();
-    for (const triple of gone.values()) {
-      const [first] = this.#nodes(triple);
-      if (first !== undefined) roots.add(this.#find(first));
-    }
-    if (roots.size === 0) return undefined;
-    const scope = new Set<string>();
-    for (const root of roots) {
-      for (const key of this.#owned.get(root)!) scope.add(key);
-    }
-    return scope;
+    const scope = this.#scope(gone);
+    return scope.size === 0 ? undefined : scope;
   }
 
   /**
-   * reindex splits the components of `scope` again, now that the triples of
-   * `gone` are gone, so they do not stay merged for good.
+   * reindex drops the triples of `gone`, which `asserted` no longer holds, and
+   * splits the components they touched again, so they do not stay merged for
+   * good. Call it on every retraction, schema too, or a later one finds a key
+   * whose triple is in neither map.
    */
   reindex(
-    scope: ReadonlySet<string>,
     asserted: ReadonlyMap<string, Triple>,
     gone: ReadonlyMap<string, Triple>,
   ): void {
+    const scope = this.#scope(gone);
     const nodes = new Set<number>();
     for (const key of scope) {
       const triple = asserted.get(key) ?? gone.get(key)!;
@@ -90,6 +83,20 @@ export class Components {
       const kept = asserted.get(key);
       if (kept !== undefined) this.link(key, kept);
     }
+  }
+
+  /** #scope is the keys of the components the instance triples of `gone` touch. */
+  #scope(gone: ReadonlyMap<string, Triple>): Set<string> {
+    const roots = new Set<number>();
+    for (const triple of gone.values()) {
+      const [first] = this.#nodes(triple);
+      if (first !== undefined) roots.add(this.#find(first));
+    }
+    const scope = new Set<string>();
+    for (const root of roots) {
+      for (const key of this.#owned.get(root)!) scope.add(key);
+    }
+    return scope;
   }
 
   /** nodes are the terms of a triple that connect components. */
