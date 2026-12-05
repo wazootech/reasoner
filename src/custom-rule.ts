@@ -69,6 +69,20 @@ function isArgument(value: unknown): value is RuleArgument {
   );
 }
 
+const POSITIONS = ["subject", "predicate", "object"] as const;
+
+/** describe names an invalid rule argument for an error message. */
+function describe(value: unknown): string {
+  const expected = ", expected an RDF/JS term or Variable";
+  if (value === null || value === undefined) return String(value) + expected;
+  const termType = (value as { termType?: unknown }).termType;
+  if (typeof value === "object" && typeof termType === "string") {
+    return `termType ${JSON.stringify(termType)}${expected}`;
+  }
+  const text = typeof value === "object" ? "" : ` ${JSON.stringify(value)}`;
+  return `${typeof value}${text}${expected}`;
+}
+
 /**
  * compileCustomRule validates `rule` and lowers it onto the engine's internal
  * rule type. It throws an `Error` naming the rule and the problem.
@@ -93,17 +107,19 @@ export function compileCustomRule(
   if (head.length === 0 && inconsistent === undefined) {
     fail("needs a head pattern or an inconsistent list");
   }
-  const check = (pattern: TriplePattern, where: string) => {
+  const check = (pattern: TriplePattern, part: string, index: number) => {
+    const where = `${part} pattern ${index + 1}`;
     if (!Array.isArray(pattern) || pattern.length !== 3) {
-      fail(`${where} pattern must be [subject, predicate, object]`);
+      fail(`${where} must be [subject, predicate, object]`);
     }
-    for (const arg of pattern) {
-      if (!isArgument(arg)) fail(`${where} pattern has an invalid term`);
-    }
+    pattern.forEach((arg, i) => {
+      if (isArgument(arg)) return;
+      fail(`${where} has an invalid ${POSITIONS[i]} (${describe(arg)})`);
+    });
   };
   const bound = new Set<Variable>();
-  for (const pattern of rule.body) {
-    check(pattern, "body");
+  for (const [index, pattern] of rule.body.entries()) {
+    check(pattern, "body", index);
     for (const arg of pattern) if (arg instanceof Variable) bound.add(arg);
   }
   const needBound = (arg: RuleArgument) => {
@@ -111,8 +127,8 @@ export function compileCustomRule(
       fail(`unbound head variable ?${arg.name} (it must occur in the body)`);
     }
   };
-  for (const pattern of head) {
-    check(pattern, "head");
+  for (const [index, pattern] of head.entries()) {
+    check(pattern, "head", index);
     pattern.forEach(needBound);
     const predicate = pattern[1];
     if (
@@ -126,10 +142,12 @@ export function compileCustomRule(
     if (!Array.isArray(inconsistent) || inconsistent.length > 5) {
       fail("inconsistent takes at most five terms");
     }
-    for (const arg of inconsistent) {
-      if (!isArgument(arg)) fail("inconsistent has an invalid term");
+    inconsistent.forEach((arg, i) => {
+      if (!isArgument(arg)) {
+        fail(`inconsistent term ${i + 1} is invalid (${describe(arg)})`);
+      }
       needBound(arg);
-    }
+    });
   }
   const heads = head.map(([s, p, o]) => atom(TRIPLE, s, p, o));
   if (inconsistent !== undefined) {
