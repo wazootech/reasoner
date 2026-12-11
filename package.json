@@ -61,7 +61,7 @@
   },
   "devDependencies": {
     "@stryker-mutator/core": "10.1.1",
-    "@types/node": "^22.10.0",
+    "@types/node": "^26.0.0",
     "oxlint": "1.95.0",
     "rdfjs-inference-engine": "0.2.3",
     "rdfxml-streaming-parser": "3.1.0",
