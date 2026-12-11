@@ -64,7 +64,7 @@
     "@types/node": "^26.0.0",
     "oxlint": "1.95.0",
     "rdfjs-inference-engine": "0.2.3",
-    "rdfxml-streaming-parser": "3.1.0",
+    "rdfxml-streaming-parser": "3.3.0",
     "tsdown": "0.23.8",
     "typescript": "7.0.2"
   }
