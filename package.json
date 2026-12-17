@@ -57,7 +57,7 @@
   },
   "dependencies": {
     "@rdfjs/types": "^2.0.1",
-    "@wazootech/sparql-engine": "^0.5.8"
+    "@wazootech/sparql-engine": "^0.5.19"
   },
   "devDependencies": {
     "@stryker-mutator/core": "10.1.1",
