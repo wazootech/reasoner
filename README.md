@@ -12,9 +12,9 @@ and `bun run test:differential` finds no difference between `extend` or
 `retract` and a fresh run on 5,000 random graphs. Worlds uses it for opt-in
 inference on the Cloudflare backend: derived quads are stored in their own
 column and skipped by search reindexing
-([wazootech/worlds-cloudflare#50](https://github.com/wazootech/worlds-cloudflare/pull/50)
-to [#53](https://github.com/wazootech/worlds-cloudflare/pull/53),
-[#56](https://github.com/wazootech/worlds-cloudflare/pull/56)). The Wiki
+([wazootech-archive/worlds-cloudflare#50](https://github.com/wazootech-archive/worlds-cloudflare/pull/50)
+to [#53](https://github.com/wazootech-archive/worlds-cloudflare/pull/53),
+[#56](https://github.com/wazootech-archive/worlds-cloudflare/pull/56)). The Wiki
 switched from `rdfjs-inference-engine` to this package in
 [wazootech/wiki#418](https://github.com/wazootech/wiki/pull/418). The plan is
 [wazootech/reasoner#1](https://github.com/wazootech/reasoner/issues/1); the
