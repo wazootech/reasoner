@@ -21,7 +21,7 @@
   },
   "license": "MIT",
   "type": "module",
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "engines": {
     "node": ">=22"
   },
@@ -60,12 +60,12 @@
     "@wazootech/sparql-engine": "^0.5.19"
   },
   "devDependencies": {
-    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/core": "10.2.0",
     "@types/node": "^26.0.0",
-    "oxlint": "1.97.0",
+    "oxlint": "1.98.0",
     "rdfjs-inference-engine": "0.2.3",
     "rdfxml-streaming-parser": "3.3.0",
-    "tsdown": "0.23.9",
-    "typescript": "7.0.2"
+    "tsdown": "0.23.11",
+    "typescript": "7.1.2"
   }
 }
