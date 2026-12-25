@@ -69,7 +69,8 @@ In per-graph mode entailment still sees every graph, so a rule can join a
 subclass axiom in one graph with a typed instance in another. The graphs decide
 where a triple is _listed_: each entailed triple is in every graph that asserts
 it or whose own closure entails it, in the default graph when it is an axiomatic
-triple, and in `DERIVED_GRAPH` (`https://wazoo.dev/ns/reasoner#derived`) when
+triple, and in `DERIVED_GRAPH` (`https://schema.wazoo.dev/DerivedGraph`,
+or `https://wazoo.dev/ns/reasoner#derived` before 0.5.0) when
 only a combination of graphs entails it. `has(s, p, o, graph?)` takes the graph
 too, `inconsistencies()` names the graph (or the derived graph) whose closure
 violates each rule, and `extend` and `retract` return quads with their graphs. A

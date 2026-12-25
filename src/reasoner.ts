@@ -488,10 +488,11 @@ class Core {
 
 /**
  * DERIVED_GRAPH is the graph a triple lands in when it is entailed only by a
- * combination of graphs: no single graph entails it on its own.
+ * combination of graphs: no single graph entails it on its own. Before 0.5.0 it
+ * was `https://wazoo.dev/ns/reasoner#derived`.
  */
 export const DERIVED_GRAPH: NamedNode = dataFactory.namedNode(
-  "https://wazoo.dev/ns/reasoner#derived",
+  "https://schema.wazoo.dev/DerivedGraph",
 );
 
 /**
