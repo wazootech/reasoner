@@ -13,7 +13,10 @@ const quads = (trig: string): Quad[] => parseTurtleQuads(PREFIXES + trig);
 const show = (list: readonly Quad[]) =>
   list
     .filter((q) => q.subject.value.endsWith("/x"))
-    .map((q) => `${q.object.value.slice(-1)} @${q.graph.value.slice(-7)}`)
+    .map(
+      (q) =>
+        `${q.object.value.slice(-1)} @${q.graph.value.split(/[/#]/).at(-1)}`,
+    )
     .sort();
 
 test("update lists a quad that moves to the derived graph", () => {
@@ -28,8 +31,8 @@ test("update lists a quad that moves to the derived graph", () => {
     [],
     "application",
   );
-  assertEquals(show(removed), ["B @mple/g1"]);
-  assertEquals(show(added), ["B @derived"]);
+  assertEquals(show(removed), ["B @g1"]);
+  assertEquals(show(added), ["B @DerivedGraph"]);
 });
 
 test("update lists a quad that moves out of the derived graph", () => {
@@ -43,8 +46,8 @@ test("update lists a quad that moves out of the derived graph", () => {
     quads(`ex:g1 { ex:A rdfs:subClassOf ex:B . }`),
     "application",
   );
-  assertEquals(show(removed), ["B @derived"]);
-  assertEquals(show(added), ["B @mple/g1"]);
+  assertEquals(show(removed), ["B @DerivedGraph"]);
+  assertEquals(show(added), ["B @g1"]);
 });
 
 const AXIOM = `<http://www.w3.org/2002/07/owl#Thing>

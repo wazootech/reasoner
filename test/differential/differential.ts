@@ -368,7 +368,7 @@ function placements(ts: readonly T3[]): GQ[] {
 
 const quad = (t: T3) => quadIn(t);
 const gquad = ([t, g]: GQ) => quadIn(t, g);
-const DERIVED = "https://wazoo.dev/ns/reasoner#derived";
+const DERIVED = "https://schema.wazoo.dev/DerivedGraph";
 function nameOf(graph: Quad["graph"]): string {
   if (graph.termType === "DefaultGraph") return "default";
   return graph.value === DERIVED ? "derived" : graph.value.replace(E, "");
