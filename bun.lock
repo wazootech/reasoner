@@ -6,7 +6,7 @@
       "name": "@wazootech/reasoner",
       "dependencies": {
         "@rdfjs/types": "^2.0.1",
-        "@wazootech/sparql-engine": "^0.5.19",
+        "@wazootech/sparql-engine": "^0.5.20",
       },
       "devDependencies": {
         "@stryker-mutator/core": "10.2.0",
@@ -284,7 +284,7 @@
 
     "@typescript/typescript-win32-x64": ["@typescript/typescript-win32-x64@7.1.2", "", { "os": "win32", "cpu": "x64" }, "sha512-SNVdGaIOq1Ju3DwgbFp6ZgO3mLjR2Glav8VZkTVcfl3yrVVnU5XXKHLHzSNuuQzh/eB72A/+ekqeJ3vr8ofvgQ=="],
 
-    "@wazootech/sparql-engine": ["@wazootech/sparql-engine@0.5.19", "", { "dependencies": { "@rdfjs/types": "^2.0.1" } }, "sha512-qieGqgZguvxNCU2OtrRJpPJPBBhN7p2898wzay6VllaLhsMQwB2uAZ27sY99R0ZwKPDScsrIIzbmxKmJJSzm1g=="],
+    "@wazootech/sparql-engine": ["@wazootech/sparql-engine@0.5.20", "", { "dependencies": { "@rdfjs/types": "^2.0.1" } }, "sha512-4B10pSb/5ehQ2RAn/I4pPpQ4DhjOypf2kgqPBaJNDHJAPpPCQEnb2GdIqy0OxlTERtBjMZcyNafDi6PEdgryzQ=="],
 
     "@yuku-toolchain/darwin-arm64": ["@yuku-toolchain/darwin-arm64@0.30.2", "", { "os": "darwin", "cpu": "arm64" }, "sha512-OiAT1wBr+OE73Z4Q95CysZUwMhKPxhdJ5HpdmsUSjtbttTxgjebQb7KJFp6o4Zw0tkSDXkKLjnu8PajmG5aUdg=="],
 
