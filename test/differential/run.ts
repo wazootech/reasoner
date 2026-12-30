@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import process from "node:process";
 import { classify, diff, fmt, MODES, runSeed } from "./differential.ts";
+import { runNegationSeed } from "./negation.ts";
 import type { Failure, Mode, T3 } from "./differential.ts";
 
 const argv = process.argv.slice(2);
@@ -66,4 +67,18 @@ for (const [cls, e] of Object.entries(expected)) {
     bad = true;
   }
 }
+// Rules with negation have their own oracle, which takes a SPARQL query per
+// rule and step, so they run on a fifth as many seeds.
+let rejected = 0;
+const negationSeeds = Math.ceil(SEEDS / 5);
+for (let seed = 1; seed <= negationSeeds; seed++) {
+  const failure = await runNegationSeed(seed);
+  if (failure === "rejected") rejected++;
+  else if (failure !== null) {
+    console.log(`\nNEW negation failure\n${failure}`);
+    bad = true;
+    break;
+  }
+}
+console.log(`${negationSeeds} negation seeds, ${rejected} rejected`);
 process.exit(bad ? 1 : 0);

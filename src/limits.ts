@@ -65,7 +65,7 @@ export interface Holding {
 /** Meter counts what one reasoner uses, and throws when it reaches a limit. */
 export class Meter {
   readonly #limits: Required<ReasonerLimits>;
-  #error: ReasonerLimitError | undefined;
+  #error: Error | undefined;
   #facts = 0;
   #minted = 0;
   #work = 0;
@@ -89,6 +89,12 @@ export class Meter {
   /** check throws if a limit was reached before. */
   check(): void {
     if (this.#error !== undefined) throw this.#error;
+  }
+
+  /** fail makes every later {@link Meter.check} throw `error`, and throws it. */
+  fail(error: Error): never {
+    this.#error = error;
+    throw error;
   }
 
   /** used is the work counted so far. */
@@ -165,7 +171,6 @@ export class Meter {
   }
 
   #exceed(limit: keyof ReasonerLimits): never {
-    this.#error = new ReasonerLimitError(limit, this.#limits[limit]);
-    throw this.#error;
+    this.fail(new ReasonerLimitError(limit, this.#limits[limit]));
   }
 }

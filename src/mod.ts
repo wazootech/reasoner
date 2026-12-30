@@ -18,7 +18,12 @@ export {
 } from "@/reasoner.ts";
 export { type ClosureView } from "@/closure-view.ts";
 export { ReasonerLimitError, type ReasonerLimits } from "@/limits.ts";
-export { type CustomRule, type TriplePattern } from "@/custom-rule.ts";
+export {
+  type CustomRule,
+  type NegatedPattern,
+  type TriplePattern,
+} from "@/custom-rule.ts";
+export { ReasonerStratificationError, type Present } from "@/negation.ts";
 export { Engine, type EngineOptions, type EngineStatistics } from "@/engine.ts";
 export {
   atom,

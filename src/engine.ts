@@ -1,51 +1,17 @@
 import type { Term } from "@rdfjs/types";
 import { Equality } from "@/equality.ts";
-import { type Holding, Meter, type ReasonerLimits } from "@/limits.ts";
-import {
-  type CompiledAtom,
-  type CompiledRule,
-  type CompiledStep,
-  plan,
-  type Seed,
-  variablesOf,
-} from "@/plan.ts";
+import { type Holding, Meter } from "@/limits.ts";
+import type { CompiledAtom, CompiledRule, CompiledStep, Seed } from "@/plan.ts";
+import { compile } from "@/compile.ts";
+import { Deferred, matches, ReasonerStratificationError } from "@/negation.ts";
+import { stratify } from "@/stratify.ts";
+import type { EngineOptions, EngineStatistics } from "@/engine-options.ts";
 import { type Fact, Relation } from "@/relation.ts";
-import {
-  type AtomPattern,
-  type BuiltinContext,
-  type Rule,
-  Variable,
-} from "@/rule.ts";
+import type { BuiltinContext, Rule } from "@/rule.ts";
 import { readWork } from "@/term-size.ts";
 import { TermDictionary } from "@/term-dictionary.ts";
 
-/** EngineOptions configure the relation that carries `owl:sameAs`. */
-export interface EngineOptions {
-  /** equalityRelation is the arity-3 relation whose sameAs facts merge terms. */
-  readonly equalityRelation: string;
-  /** sameAs is the predicate that states two terms are equal. */
-  readonly sameAs: Term;
-  /** relations declares each relation the rules use, with its arity. */
-  readonly relations: Readonly<Record<string, number>>;
-  /**
-   * contentTerm marks terms (literals, say) whose joining an equality class
-   * changes what rules read from it. When a class absorbs one, the facts of
-   * the surviving representative are re-seeded, as renamed facts are.
-   */
-  readonly contentTerm?: (term: Term) => boolean;
-  /**
-   * limits bound what the engine may use. Facts given to {@link Engine.add}
-   * don't count as derived. The engine can't be used once it reached one.
-   */
-  readonly limits?: ReasonerLimits;
-}
-
-/** EngineStatistics summarize the work of the runs so far. */
-export interface EngineStatistics {
-  rounds: number;
-  derivations: number;
-  merges: number;
-}
+export type { EngineOptions, EngineStatistics } from "@/engine-options.ts";
 
 const UNBOUND = -1;
 
@@ -66,6 +32,14 @@ export class Engine {
   };
   #relations = new Map<string, Relation>();
   #rules: CompiledRule[];
+  /** #strata is the highest stratum, 0 when no rule has negation. */
+  #strata = 0;
+  /** #level is the highest stratum whose rules run. */
+  #level = 0;
+  #deferred = new Deferred();
+  #present: EngineOptions["present"];
+  /** #closed is set by a run with negation, after which facts can't be added. */
+  #closed = false;
   #equalityRelation: Relation;
   #sameAs: number;
   #clock = 0;
@@ -119,7 +93,18 @@ export class Engine {
         return this.equality.members(root);
       },
     };
-    this.#rules = rules.map((rule) => this.#compile(rule));
+    this.#present = options.present;
+    const strata = options.strata ?? stratify(rules, options.sameAs);
+    this.#rules = rules.map((rule) => {
+      const stratum = strata.get(rule) ?? 0;
+      this.#strata = Math.max(this.#strata, stratum);
+      return compile(
+        rule,
+        (name) => this.relation(name),
+        (term) => this.#constant(term),
+        stratum,
+      );
+    });
     for (const rule of this.#rules) this.#roundWork += rule.seeds.length;
   }
 
@@ -154,6 +139,8 @@ export class Engine {
    */
   add(relation: string, args: readonly number[]): boolean {
     this.#meter.check();
+    // What was absent may not be any more, and nothing here withdraws a fact.
+    if (this.#closed) throw new Error("Rules with negation need a new engine");
     return this.#store(this.relation(relation), args, true);
   }
 
@@ -227,6 +214,61 @@ export class Engine {
   /** run evaluates the rules until no round derives a new fact. */
   run(): void {
     this.#meter.check();
+    this.#fixpoint();
+    if (this.#strata === 0) return;
+    this.#closed = true;
+    const present = this.#isPresent.bind(this);
+    for (;;) {
+      const admitted = this.#deferred.admit(present);
+      if (admitted.length > 0) {
+        this.#clock++;
+        for (const { head } of admitted) {
+          for (const { relation, args } of head) this.#store(relation, args);
+        }
+        this.#fixpoint();
+      } else if (this.#level < this.#strata) {
+        this.#activate(++this.#level);
+      } else break;
+    }
+    // A negation judged elsewhere was verified there.
+    if (this.#present !== undefined) return;
+    const broken = this.#deferred.broken(present);
+    if (broken !== undefined) {
+      this.#meter.fail(new ReasonerStratificationError(broken));
+    }
+  }
+
+  /** activate evaluates the rules of `stratum` against everything stored. */
+  #activate(stratum: number): void {
+    for (const rule of this.#rules) {
+      if (rule.stratum !== stratum || rule.negated.length === 0) continue;
+      const binding = Array.from({ length: rule.slots }, () => UNBOUND);
+      const { atom, plan } = rule.seeds[0]!;
+      for (const fact of atom.relation.facts()) {
+        this.#meter.work(1);
+        const bound = this.#unify(atom, fact.args, binding);
+        if (bound === null) continue;
+        this.#join(rule, plan, 0, binding);
+        for (const slot of bound) binding[slot] = UNBOUND;
+      }
+    }
+  }
+
+  #isPresent(absent: { relation: Relation; args: readonly number[] }): boolean {
+    if (this.#present !== undefined) {
+      return this.#present(
+        absent.args.map((arg) => (arg < 0 ? arg : this.terms.term(arg))),
+      );
+    }
+    return matches(
+      absent,
+      (id) => this.equality.find(id),
+      (steps) => this.#meter.work(steps),
+      this.#sameAs,
+    );
+  }
+
+  #fixpoint(): void {
     this.#settle();
     while (this.#delta.size > 0) {
       this.#meter.work(this.#roundWork);
@@ -236,6 +278,7 @@ export class Engine {
       this.#delta = new Map();
       this.#clock++;
       for (const rule of this.#rules) {
+        if (rule.negated.length > 0 && rule.stratum > this.#level) continue;
         const binding = Array.from({ length: rule.slots }, () => UNBOUND);
         for (const seed of rule.seeds) {
           if (!this.#mayFire(seed)) continue;
@@ -423,6 +466,10 @@ export class Engine {
     binding: number[],
   ): void {
     if (step === plan.length) {
+      if (rule.negated.length > 0) {
+        this.#deferred.defer(rule, binding);
+        return;
+      }
       for (const head of rule.head) {
         const args = head.args.map((arg) =>
           arg >= 0 ? arg : binding[-arg - 1]!,
@@ -512,78 +559,6 @@ export class Engine {
     this.#constants.add(id);
     this.#constantRoots.add(id);
     return id;
-  }
-
-  #compile(rule: Rule): CompiledRule {
-    const slots = new Map<Variable, number>();
-    const slot = (variable: Variable): number => {
-      let index = slots.get(variable);
-      if (index === undefined) {
-        index = slots.size;
-        slots.set(variable, index);
-      }
-      return index;
-    };
-    const compileAtom = (pattern: AtomPattern): CompiledAtom => {
-      const relation = this.relation(pattern.relation);
-      if (pattern.args.length !== relation.arity) {
-        throw new Error(
-          `Rule ${rule.name}: ${pattern.relation} takes ${relation.arity} arguments`,
-        );
-      }
-      return {
-        kind: "atom",
-        relation,
-        args: pattern.args.map((arg) =>
-          arg instanceof Variable ? -slot(arg) - 1 : this.#constant(arg),
-        ),
-      };
-    };
-    const body: CompiledStep[] = rule.body.map((pattern) =>
-      pattern.kind === "atom"
-        ? compileAtom(pattern)
-        : {
-            kind: "builtin",
-            name: pattern.name,
-            inputs: pattern.inputs.map(slot),
-            outputs: pattern.outputs.map(slot),
-            run: pattern.run,
-          },
-    );
-    const head = rule.head.map(compileAtom);
-    const atoms = body.filter(
-      (step): step is CompiledAtom => step.kind === "atom",
-    );
-    if (atoms.length === 0) {
-      throw new Error(`Rule ${rule.name} has no body atom to seed from`);
-    }
-    const seeds = atoms.map((seed): Seed => {
-      const constants = seed.args.flatMap((arg, column) =>
-        arg >= 0 ? [column] : [],
-      );
-      return {
-        atom: seed,
-        plan: plan(
-          rule.name,
-          seed,
-          body.filter((step) => step !== seed),
-        ),
-        keyColumn: constants.includes(1) ? 1 : (constants[0] ?? -1),
-        guards: atoms.filter((atom) => atom !== seed),
-      };
-    });
-    const bodyVariables = new Set<number>();
-    for (const step of body) {
-      for (const variable of variablesOf(step)) bodyVariables.add(variable);
-    }
-    for (const atom of head) {
-      for (const arg of atom.args) {
-        if (arg < 0 && !bodyVariables.has(-arg - 1)) {
-          throw new Error(`Rule ${rule.name}: a head variable is unbound`);
-        }
-      }
-    }
-    return { name: rule.name, slots: slots.size, head, seeds };
   }
 }
 

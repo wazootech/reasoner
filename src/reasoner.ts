@@ -1,4 +1,4 @@
-import type { NamedNode, Quad, Term } from "@rdfjs/types";
+import type { Quad, Term } from "@rdfjs/types";
 import { dataFactory, termKey } from "@wazootech/sparql-engine/term";
 import {
   compileCustomRule,
@@ -10,9 +10,10 @@ import { Components } from "@/components.ts";
 import { DEFAULT_KEY, graphKey, namesAxiom } from "@/graph-keys.ts";
 import { connectors, isHub } from "@/connectors.ts";
 import type { Rule } from "@/rule.ts";
+import { stratify } from "@/stratify.ts";
 import { type Alone, GraphsAlone } from "@/graphs-alone.ts";
 import { generalizedQuad } from "@/generalized-quad.ts";
-import { Meter, type ReasonerLimits } from "@/limits.ts";
+import { Meter } from "@/limits.ts";
 import { quadSize, textWork } from "@/term-size.ts";
 import { Engine, type EngineStatistics } from "@/engine.ts";
 import type { Fact, Relation } from "@/relation.ts";
@@ -28,41 +29,28 @@ import {
   TRIPLE,
 } from "@/owl2rl/rules.ts";
 import { OWL } from "@/owl2rl/vocabulary.ts";
+import { matchesTerms, type Present } from "@/negation.ts";
+import {
+  type Asserted,
+  type CoreInconsistency,
+  DERIVED_GRAPH,
+  type GraphMode,
+  type Inconsistency,
+  type ReasonerOptions,
+  type RetractOptions,
+  type Triple,
+} from "@/reasoner-types.ts";
+import { findGone } from "@/find-gone.ts";
+import { expand, quadKey, quadOf } from "@/expand.ts";
 
-/**
- * Triple is the part of a quad the reasoner reads. The optional `graph` names
- * the graph the triple is asserted in (the default graph when absent); see
- * {@link GraphMode}.
- */
-export type Triple = Pick<Quad, "subject" | "predicate" | "object"> & {
-  readonly graph?: Term;
+export { DERIVED_GRAPH };
+export type {
+  GraphMode,
+  Inconsistency,
+  ReasonerOptions,
+  RetractOptions,
+  Triple,
 };
-
-/** RetractOptions tune {@link Core.retract}. */
-export interface RetractOptions {
-  /**
-   * maxScope is how many asserted triples the connected component of a
-   * retraction may hold before `retract` recomputes the whole closure instead
-   * of just that component. Defaults to 50,000.
-   */
-  readonly maxScope?: number;
-}
-
-/** Inconsistency is one violated OWL 2 RL `false` rule. */
-export interface Inconsistency {
-  /** rule is the OWL 2 RL rule name, such as `cax-dw`. */
-  readonly rule: string;
-  /** terms are the terms the rule matched, in the rule's order. */
-  readonly terms: readonly Term[];
-  /**
-   * graph is the graph whose own closure violates the rule, or
-   * {@link DERIVED_GRAPH} when only a combination of graphs does. It is the
-   * default graph in `"union"` mode and when only the default graph is used.
-   */
-  readonly graph: Term;
-}
-
-type CoreInconsistency = Omit<Inconsistency, "graph">;
 
 /**
  * Core materializes the OWL 2 RL closure of the triples it is given, as one
@@ -90,18 +78,20 @@ class Core {
 
   #custom: CustomRule[] = [];
   #compiled: Rule[] = [];
+  readonly #present: Present | undefined;
   readonly #meter: Meter;
   readonly #keys: TripleKeys;
   readonly #components: Components;
 
   constructor(
-    options: RuleOptions = {},
+    options: RuleOptions & { readonly present?: Present } = {},
     meter: Meter = new Meter(),
     keys: TripleKeys = new TripleKeys(),
   ) {
     this.#meter = meter;
     this.#keys = keys;
     this.#components = new Components(keys);
+    this.#present = options.present;
     for (const rule of options.rules ?? []) this.#register(rule);
     this.#init();
   }
@@ -114,9 +104,22 @@ class Core {
    */
   addRule(rule: CustomRule): void {
     this.#register(rule);
+    this.#reset();
+  }
+
+  /** #reset starts over from the asserted triples, deriving nothing yet. */
+  #reset(): void {
     this.#init();
     for (const triple of this.#asserted.values()) this.#store(...triple);
     this.#ran = false;
+  }
+
+  /**
+   * negates is `true` when a rule has a negated pattern. A change can then
+   * withdraw facts as well as add them, so each one starts over.
+   */
+  get negates(): boolean {
+    return this.#compiled.some((rule) => rule.negated !== undefined);
   }
 
   /** rules lists the custom rules registered so far. */
@@ -129,6 +132,7 @@ class Core {
       rule,
       new Set(this.#custom.map((r) => r.name)),
     );
+    stratify([...this.#compiled, compiled], OWL.sameAs);
     this.#custom.push(rule);
     this.#compiled.push(compiled);
   }
@@ -144,6 +148,10 @@ class Core {
         sameAs: OWL.sameAs,
         relations: RELATIONS,
         contentTerm: (term) => term.termType === "Literal",
+        present: this.#present,
+        // The OWL 2 RL rules can derive anything, so only the data can show
+        // what they link; the engine checks that after it evaluates.
+        strata: stratify(this.#compiled, OWL.sameAs),
       },
       this.#meter,
     );
@@ -170,6 +178,7 @@ class Core {
 
   /** add queues triples for the next {@link Core.run}. */
   add(triples: Iterable<Triple>): void {
+    if (this.#ran && this.negates) this.#reset();
     for (const triple of triples) {
       this.#assert(triple.subject, triple.predicate, triple.object);
     }
@@ -208,7 +217,11 @@ class Core {
     const added: Quad[] = [];
     const list = this.#meter.list();
     for (const fact of facts) {
-      for (const [s, p, o] of this.#expand(fact)) {
+      for (const [s, p, o] of expand(
+        fact,
+        this.#engine.equality,
+        this.#meter,
+      )) {
         const before = this.#triples.get(
           factKey([
             equality.findAt(s, since),
@@ -223,13 +236,40 @@ class Core {
         ) {
           continue;
         }
-        const quad = this.#quad(s, p, o, view);
+        const quad = quadOf(this.#engine.terms, s, p, o, view);
         if (quad === undefined) continue;
         list(quadSize(quad));
         added.push(quad);
       }
     }
     return added;
+  }
+
+  /** replace changes the asserted triples and computes the closure afresh. */
+  replace(deletions: Iterable<Triple>, insertions: Iterable<Triple>): void {
+    for (const { subject, predicate, object } of deletions) {
+      const key = this.#keys.of(subject, predicate, object);
+      const triple = this.#asserted.get(key);
+      if (triple === undefined) continue;
+      this.#asserted.delete(key);
+      this.#components.reindex(this.#asserted, new Map([[key, triple]]));
+    }
+    this.#reset();
+    this.add(insertions);
+    this.run();
+  }
+
+  /** matches is `true` when the closure has a triple matching `pattern`. */
+  matches(pattern: readonly (Term | number)[]): boolean {
+    const { terms, equality } = this.#engine;
+    return matchesTerms(
+      pattern,
+      (term) => terms.lookup(term),
+      this.#triples,
+      (id) => equality.find(id),
+      (steps) => this.#meter.work(steps),
+      terms.id(OWL.sameAs),
+    );
   }
 
   /**
@@ -346,13 +386,17 @@ class Core {
     const before = new Map<string, Quad>();
     const list = this.#meter.list();
     for (const fact of facts.get(this.#triples) ?? []) {
-      for (const [s, p, o] of this.#expand(fact)) {
+      for (const [s, p, o] of expand(
+        fact,
+        this.#engine.equality,
+        this.#meter,
+      )) {
         // An asserted triple outside the component that names one of its
         // terms (a class used as an individual, say) would be purged and not
         // asserted again, so the whole closure is recomputed instead.
         const key = this.#keys.of(terms.term(s), terms.term(p), terms.term(o));
         if (this.#asserted.has(key) && !scope.has(key)) return undefined;
-        const quad = this.#quad(s, p, o, "complete");
+        const quad = quadOf(this.#engine.terms, s, p, o, "complete");
         if (quad !== undefined) {
           list(quadSize(quad));
           before.set(
@@ -372,7 +416,11 @@ class Core {
     for (const fact of engine.stopRecording()) {
       if (fact.diedAt !== Infinity) continue;
       if (this.#triples.get(fact.key) !== fact) continue;
-      for (const [s, p, o] of this.#expand(fact)) {
+      for (const [s, p, o] of expand(
+        fact,
+        this.#engine.equality,
+        this.#meter,
+      )) {
         before.delete(
           this.#keys.of(terms.term(s), terms.term(p), terms.term(o)),
         );
@@ -411,8 +459,12 @@ class Core {
   *closure(view: ClosureView = "complete"): Generator<Quad> {
     if (!this.#ran) this.run();
     for (const fact of this.#triples.facts()) {
-      for (const [s, p, o] of this.#expand(fact)) {
-        const quad = this.#quad(s, p, o, view);
+      for (const [s, p, o] of expand(
+        fact,
+        this.#engine.equality,
+        this.#meter,
+      )) {
+        const quad = quadOf(this.#engine.terms, s, p, o, view);
         if (quad !== undefined) yield quad;
       }
     }
@@ -462,64 +514,6 @@ class Core {
       terms.id(object),
     ]);
   }
-
-  *#expand(fact: Fact): Generator<[number, number, number]> {
-    const equality = this.#engine.equality;
-    const [s, p, o] = fact.args as [number, number, number];
-    for (const subject of equality.members(s)) {
-      for (const predicate of equality.members(p)) {
-        for (const object of equality.members(o)) {
-          this.#meter.work(1);
-          yield [subject, predicate, object];
-        }
-      }
-    }
-  }
-
-  #quad(s: number, p: number, o: number, view: ClosureView): Quad | undefined {
-    const terms = this.#engine.terms;
-    const predicate = terms.term(p);
-    const subject = terms.term(s);
-    const object = terms.term(o);
-    if (!shown(subject, predicate, object, view)) return undefined;
-    return generalizedQuad(subject, predicate as NamedNode, object);
-  }
-}
-
-/**
- * DERIVED_GRAPH is the graph a triple lands in when it is entailed only by a
- * combination of graphs: no single graph entails it on its own. Before 0.5.0 it
- * was `https://wazoo.dev/ns/reasoner#derived`.
- */
-export const DERIVED_GRAPH: NamedNode = dataFactory.namedNode(
-  "https://schema.wazoo.dev/DerivedGraph",
-);
-
-/**
- * GraphMode chooses how a {@link Reasoner} treats the graph term of a quad.
- *
- * - `"per-graph"` (the default) keeps graphs apart. The closure lists each
- *   entailed triple in the graphs whose own closure entails it. A triple that
- *   is entailed only by premises from several graphs goes in
- *   {@link DERIVED_GRAPH}. Triples entailed by no premise at all (the axiomatic
- *   triples) are in the default graph. Entailment itself still sees every
- *   graph, so cross-graph consequences are found and nothing is lost; the
- *   graphs only decide where each triple is listed.
- * - `"union"` merges every graph into one closure, as if the graph term were
- *   ignored, and lists it all in the default graph.
- *
- * Callers that use only the default graph get the same closure in both modes.
- */
-export type GraphMode = "per-graph" | "union";
-
-/** ReasonerOptions configure a {@link Reasoner}. */
-export interface ReasonerOptions {
-  /** graphs is the {@link GraphMode}. Defaults to `"per-graph"`. */
-  readonly graphs?: GraphMode;
-  /** rules are custom rules to evaluate alongside the OWL 2 RL rules. */
-  readonly rules?: readonly CustomRule[];
-  /** limits bound what the reasoner may use. There are none by default. */
-  readonly limits?: ReasonerLimits;
 }
 
 const DERIVED_KEY = termKey(DERIVED_GRAPH);
@@ -529,12 +523,6 @@ let baseQuads: Quad[] | undefined;
 function axioms(): Quad[] {
   baseQuads ??= [...new Core().closure("complete")];
   return baseQuads;
-}
-
-/** Asserted is one graph and the triples asserted in it. */
-interface Asserted {
-  readonly graph: Term;
-  readonly triples: Map<string, Triple>;
 }
 
 /**
@@ -655,7 +643,7 @@ export class Reasoner {
     if (this.#diffing([], all)) {
       return this.#update(all, [], view, options).removed;
     }
-    const { gone, lost } = this.#gone(all);
+    const { gone, lost } = findGone(all, this.#graphs, this.#refs, this.#keys);
     const removed = this.#union.retract(lost, view, options);
     // Labels come from the graphs as they were, so label before unregistering.
     const labelled = this.#label(removed);
@@ -685,36 +673,18 @@ export class Reasoner {
   }
 
   /**
-   * #diffing is `true` when graphs can list a triple differently after a
-   * change: when there is more than one graph, or when an axiomatic triple
-   * changes in a named graph, which lists it beside the default graph.
+   * #diffing is `true` when a change must be found by comparing listings: with
+   * negation, which can withdraw on an insertion, or when graphs can list a
+   * triple differently after it. That is with more than one graph, or when an
+   * axiomatic triple changes in a named graph.
    */
   #diffing(added: readonly Triple[], gone: readonly Triple[] = []): boolean {
+    if (this.#union.negates) return true;
     if (this.#mode !== "per-graph") return false;
     const graphs = new Set(this.#graphs.keys());
     for (const quad of added) graphs.add(graphKey(quad.graph));
     if (graphs.size > 1) return true;
     return namesAxiom([...added, ...gone], this.#base(), this.#keys);
-  }
-
-  /** #gone finds the asserted `quads`, and those no other graph asserts. */
-  #gone(quads: readonly Triple[]): { gone: Triple[]; lost: Triple[] } {
-    const gone = new Map<string, Triple>();
-    const counts = new Map<string, number>();
-    for (const quad of quads) {
-      const key = this.#keys.of(quad.subject, quad.predicate, quad.object);
-      const id = `${graphKey(quad.graph)}\0${key}`;
-      if (gone.has(id)) continue;
-      if (this.#graphs.get(graphKey(quad.graph))?.triples.has(key)) {
-        gone.set(id, quad);
-        counts.set(key, (counts.get(key) ?? 0) + 1);
-      }
-    }
-    const lost = [...gone.values()].filter((quad) => {
-      const key = this.#keys.of(quad.subject, quad.predicate, quad.object);
-      return this.#refs.get(key) === counts.get(key);
-    });
-    return { gone: [...gone.values()], lost };
   }
 
   /** #update changes the closure and compares its listing before and after. */
@@ -725,14 +695,21 @@ export class Reasoner {
     options: RetractOptions,
   ): { removed: Quad[]; added: Quad[] } {
     const before = this.#listing(view);
-    const { gone, lost } = this.#gone(deletions);
-    if (lost.length > 0) this.#union.retract(lost, view, options);
+    const { gone, lost } = findGone(
+      deletions,
+      this.#graphs,
+      this.#refs,
+      this.#keys,
+    );
+    const afresh = this.#union.negates;
+    if (!afresh && lost.length > 0) this.#union.retract(lost, view, options);
     for (const quad of gone) this.#unregister(quad);
     for (const quad of insertions) this.#register(quad);
-    if (insertions.length > 0) this.#union.extend(insertions, view);
+    if (afresh) this.#union.replace(lost, insertions);
+    else if (insertions.length > 0) this.#union.extend(insertions, view);
     const added: Quad[] = [];
     for (const quad of this.closure(view)) {
-      if (!before.delete(this.#quadKey(quad))) added.push(quad);
+      if (!before.delete(quadKey(this.#keys, quad))) added.push(quad);
     }
     return { removed: [...before.values()], added };
   }
@@ -829,7 +806,7 @@ export class Reasoner {
     entry.triples.set(key, quad);
     this.#refs.set(key, (this.#refs.get(key) ?? 0) + 1);
     this.#meter.give(quadSize(quad));
-    this.#alone.forget(gk);
+    this.#forget(gk);
   }
 
   #unregister(quad: Triple): void {
@@ -842,12 +819,21 @@ export class Reasoner {
     if (refs === 0) this.#refs.delete(key);
     else this.#refs.set(key, refs);
     this.#meter.takeBack(quadSize(quad));
-    this.#alone.forget(gk);
+    this.#forget(gk);
+  }
+
+  /** #forget drops what graphs entail alone that a change to `key` affects. */
+  #forget(key: string): void {
+    // Negation is judged against every graph, so one change can affect all.
+    this.#alone.forget(this.#union.negates ? undefined : key);
   }
 
   #computeAlone({ triples }: Asserted): Alone {
     const core = new Core(
-      { rules: this.#union.rules },
+      {
+        rules: this.#union.rules,
+        present: (pattern) => this.#union.matches(pattern),
+      },
       this.#meter,
       this.#keys,
     );
@@ -915,15 +901,11 @@ export class Reasoner {
     return this.#baseKeys;
   }
 
-  #quadKey(q: Quad): string {
-    return `${this.#keys.id(q.graph)}\0${this.#keys.of(q.subject, q.predicate, q.object)}`;
-  }
-
   /** #listing is the closure in `view`, keyed by graph and triple. */
   #listing(view: ClosureView): Map<string, Quad> {
     const listing = new Map<string, Quad>();
     for (const quad of this.closure(view))
-      listing.set(this.#quadKey(quad), quad);
+      listing.set(quadKey(this.#keys, quad), quad);
     return listing;
   }
 }
