@@ -486,8 +486,13 @@ class Core {
     return this.#triples.has(ids.map((id) => equality.find(id!)));
   }
 
-  /** reportKey is what two reports of one violation share. */
+  /**
+   * reportKey is what two reports of one violation share: the rule's name, and
+   * for a rule with negation also its terms, so that one violation in one graph
+   * doesn't hide another that takes several graphs.
+   */
   reportKey({ rule, terms }: CoreInconsistency): string {
+    if (!this.#compiled.some((r) => r.negated && r.name === rule)) return rule;
     const { equality, terms: known } = this.#engine;
     const ids = terms.map((term) => equality.find(known.id(term)));
     return `${rule} ${ids.join(" ")}`;

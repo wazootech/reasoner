@@ -72,7 +72,7 @@ function rules(r: Random): Spec[] {
       const negated: Pattern[] = [];
       for (let n = r(3); n > 0; n--) {
         const wild = `?_w${n}`;
-        const argument = () => (r(3) ? term() : wild);
+        const argument = (end = "") => (r(3) ? term() : wild + end);
         const kind = r(8);
         if (kind === 0) negated.push([term(), SAME_AS, term()]);
         else if (kind <= 2) {
@@ -85,9 +85,9 @@ function rules(r: Random): Spec[] {
           negated.push([wild, pick(r, upTo(PREDICATES, layer - 1)), wild]);
         } else {
           negated.push([
-            argument(),
+            argument("s"),
             pick(r, upTo(PREDICATES, layer - 1)),
-            argument(),
+            argument("o"),
           ]);
         }
       }
