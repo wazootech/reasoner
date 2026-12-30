@@ -20,9 +20,10 @@ function check(
   proof: Proof | undefined,
   asserted: readonly Quad[],
   terms: ProofFact["terms"],
+  closure: readonly Quad[],
 ): string | undefined {
   if (proof === undefined) return "no proof";
-  const result = checkProof(proof, { asserted });
+  const result = checkProof(proof, { asserted, closure });
   if (!result.valid) {
     const step = proof.steps[result.step]!;
     return (
@@ -47,19 +48,20 @@ export function runProofSeed(seed: number): {
   reasoner.add(asserted);
   let checked = 0;
   const verify = (step: string) => {
-    for (const q of reasoner.closure("complete")) {
+    const closure = [...reasoner.closure("complete")];
+    for (const q of closure) {
       const terms = [q.subject, q.predicate, q.object];
       const proof = reasoner.explain(q.subject, q.predicate, q.object);
-      const failure = check(proof, asserted, terms);
+      const failure = check(proof, asserted, terms, closure);
       checked++;
       if (failure) return `seed ${seed} ${step} ${key(terms)}: ${failure}`;
     }
     for (const report of reasoner.inconsistencies()) {
       const proof = reasoner.explainInconsistency(report);
-      const result = proof && checkProof(proof, { asserted });
+      const result = proof && checkProof(proof, { asserted, closure });
       checked++;
       if (!result?.valid) {
-        const why = check(proof, asserted, []);
+        const why = check(proof, asserted, [], closure);
         return `seed ${seed} ${step} inconsistency ${report.rule}: ${why}`;
       }
     }

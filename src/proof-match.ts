@@ -55,9 +55,10 @@ export function matchRule(
   }
   // A builtin that mints a term names it after its class's representative,
   // which may be any member: each one gives a term for the same thing.
-  const context = (chosen: number): BuiltinContext => ({
+  const context = (chosen: number, renamed: boolean): BuiltinContext => ({
     // A premise may use another name than the engine judged a filter by.
-    term: (id) => sameness.terms.term(sameness.same(id, chosen) ? chosen : id),
+    term: (id) =>
+      sameness.terms.term(renamed && sameness.same(id, chosen) ? chosen : id),
     id: (term) => sameness.id(term),
     find: (id) =>
       sameness.same(id, chosen) ? chosen : sameness.members(id)[0]!,
@@ -76,13 +77,16 @@ export function matchRule(
     const others = rest.filter((b) => b !== builtin);
     const inputs = builtin.inputs.map((v) => found.get(v)!);
     const choices = new Set(inputs.flatMap((id) => sameness.members(id)));
-    for (const chosen of choices.size > 0 ? choices : [0]) {
-      for (const outputs of builtin.run(inputs, context(chosen))) {
-        const next = unify(builtin.outputs, outputs, found, sameness);
-        if (next !== undefined && solve(others, next)) return true;
-      }
-    }
-    return false;
+    const members = choices.size > 0 ? [...choices] : [0];
+    return [false, true].some((renamed) =>
+      members.some((member) => {
+        for (const outputs of builtin.run(inputs, context(member, renamed))) {
+          const next = unify(builtin.outputs, outputs, found, sameness);
+          if (next !== undefined && solve(others, next)) return true;
+        }
+        return false;
+      }),
+    );
   };
   const builtins = rule.body.filter((p) => p.kind === "builtin");
   return solve(builtins, bound)

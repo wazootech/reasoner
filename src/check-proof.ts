@@ -91,11 +91,17 @@ export function checkProof(proof: Proof, options: CheckOptions): CheckResult {
   }
   const last = proof.steps.at(-1);
   if (last === undefined) return { valid: false, step: 0, reason: "empty" };
-  const listed = new Set((closure ?? []).map(key));
-  const unlisted = minted.find(({ terms }) => !listed.has(key(terms)));
-  if (unlisted !== undefined) {
-    const reason = "a generated term is not in the closure";
-    return { valid: false, step: unlisted.step, reason };
+  if (minted.length > 0) {
+    if (closure === undefined) {
+      const reason = "needs a closure to check a generated term";
+      return { valid: false, step: minted[0]!.step, reason };
+    }
+    const listed = new Set(closure.map(key));
+    const unlisted = minted.find(({ terms }) => !listed.has(key(terms)));
+    if (unlisted !== undefined) {
+      const reason = "a generated term is not in the closure";
+      return { valid: false, step: unlisted.step, reason };
+    }
   }
   const [first] = absences;
   if (first === undefined) {
