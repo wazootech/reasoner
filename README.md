@@ -199,6 +199,11 @@ checkProof(proof, { asserted, rules, closure: [...reasoner.closure()] });
   engine evaluates it. It can't tell whether `asserted` is true, or whether the
   `closure` it judges absence against is complete. Check the conclusion is the
   one you asked about.
+- Pass the `closure()` of the `"complete"` view. It lists no triple with a
+  blank-node predicate, so a custom rule with a wildcard predicate under `not`
+  can't be checked against those.
+- A proof that uses `owl:sameAs` between datatype IRIs, or on a term a rule
+  names a generated term after, may pass for a name the engine did not choose.
 - Tracing about doubles the time of a run and takes memory for every fact. With
   it, `retract` recomputes the whole closure. Without it there is no
   measurable cost.

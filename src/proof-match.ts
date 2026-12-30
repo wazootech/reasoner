@@ -56,7 +56,8 @@ export function matchRule(
   // A builtin that mints a term names it after its class's representative,
   // which may be any member: each one gives a term for the same thing.
   const context = (chosen: number): BuiltinContext => ({
-    term: (id) => sameness.terms.term(id),
+    // A premise may use another name than the engine judged a filter by.
+    term: (id) => sameness.terms.term(sameness.same(id, chosen) ? chosen : id),
     id: (term) => sameness.id(term),
     find: (id) =>
       sameness.same(id, chosen) ? chosen : sameness.members(id)[0]!,
@@ -99,6 +100,11 @@ function absentAsRequired(
   const negated = rule.negated ?? [];
   if (negated.length !== step.absent.length) return false;
   return negated.every((atom, i) => {
+    // closure() lists no triple with such a predicate, so none can be ruled out.
+    const predicate = atom.args[1];
+    if (atom.relation === "triple" && !(predicate instanceof Variable)) {
+      if (predicate!.termType !== "NamedNode") return false;
+    }
     const pattern = step.absent[i]!;
     if (pattern.length !== atom.args.length) return false;
     // Variables the body leaves open and the listed wildcards pair off one to

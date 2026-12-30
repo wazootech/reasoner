@@ -8,6 +8,7 @@ import { AXIOMS, OWL2RL_RULES, TRIPLE } from "@/owl2rl/rules.ts";
 import type { Proof, ProofFact } from "@/proof.ts";
 import { presence } from "@/proof-absence.ts";
 import { matchRule } from "@/proof-match.ts";
+import { renamable } from "@/proof-minted.ts";
 import { Sameness } from "@/proof-sameness.ts";
 import type { Rule, Variable } from "@/rule.ts";
 
@@ -47,6 +48,7 @@ export function checkProof(proof: Proof, options: CheckOptions): CheckResult {
   }
   const absences: { step: number; pattern: readonly (Term | Variable)[] }[] =
     [];
+  const minted: { step: number; terms: readonly Term[] }[] = [];
   for (const [index, step] of proof.steps.entries()) {
     const invalid = (reason: string): CheckResult => ({
       valid: false,
@@ -78,6 +80,9 @@ export function checkProof(proof: Proof, options: CheckOptions): CheckResult {
       if (rule === undefined) return invalid(`unknown rule ${step.rule}`);
       const reason = matchRule(rule, premises as ProofFact[], step, sameness);
       if (reason !== undefined) return invalid(reason);
+      if (renamable(conclusion, premises as ProofFact[], sameness)) {
+        minted.push({ step: index, terms: conclusion.terms });
+      }
       for (const pattern of step.absent) {
         absences.push({ step: index, pattern });
       }
@@ -86,6 +91,12 @@ export function checkProof(proof: Proof, options: CheckOptions): CheckResult {
   }
   const last = proof.steps.at(-1);
   if (last === undefined) return { valid: false, step: 0, reason: "empty" };
+  const listed = new Set((closure ?? []).map(key));
+  const unlisted = minted.find(({ terms }) => !listed.has(key(terms)));
+  if (unlisted !== undefined) {
+    const reason = "a generated term is not in the closure";
+    return { valid: false, step: unlisted.step, reason };
+  }
   const [first] = absences;
   if (first === undefined) {
     return { valid: true, conclusion: last.conclusion };
