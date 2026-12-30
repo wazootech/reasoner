@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import process from "node:process";
 import { classify, diff, fmt, MODES, runSeed } from "./differential.ts";
 import { runNegationSeed } from "./negation.ts";
+import { runNegationProofSeed, runProofSeed } from "./proofs.ts";
 import type { Failure, Mode, T3 } from "./differential.ts";
 
 const argv = process.argv.slice(2);
@@ -81,4 +82,17 @@ for (let seed = 1; seed <= negationSeeds; seed++) {
   }
 }
 console.log(`${negationSeeds} negation seeds, ${rejected} rejected`);
+// Every triple of a traced closure must have a proof the checker accepts.
+let proofs = 0;
+const proofSeeds = Math.ceil(SEEDS / 10);
+for (let seed = 1; seed <= proofSeeds; seed++) {
+  for (const run of [runProofSeed, runNegationProofSeed]) {
+    const { checked, failure } = run(seed);
+    proofs += checked;
+    if (failure === undefined) continue;
+    console.log(`\nNEW proof failure\n${failure}`);
+    bad = true;
+  }
+}
+console.log(`${proofSeeds} proof seeds, ${proofs} proofs checked`);
 process.exit(bad ? 1 : 0);

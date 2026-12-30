@@ -1,5 +1,5 @@
 import type { Quad, Term } from "@rdfjs/types";
-import { dataFactory, termKey } from "@wazootech/sparql-engine/term";
+import { dataFactory } from "@wazootech/sparql-engine/term";
 import {
   compileCustomRule,
   type CustomRule,
@@ -12,9 +12,8 @@ import { connectors, isHub } from "@/connectors.ts";
 import type { Rule } from "@/rule.ts";
 import { stratify } from "@/stratify.ts";
 import { type Alone, GraphsAlone } from "@/graphs-alone.ts";
-import { generalizedQuad } from "@/generalized-quad.ts";
 import { Meter } from "@/limits.ts";
-import { quadSize, textWork } from "@/term-size.ts";
+import { quadSize } from "@/term-size.ts";
 import { Engine, type EngineStatistics } from "@/engine.ts";
 import type { Fact, Relation } from "@/relation.ts";
 import { factKey } from "@/relation.ts";
@@ -41,7 +40,15 @@ import {
   type Triple,
 } from "@/reasoner-types.ts";
 import { findGone } from "@/find-gone.ts";
-import { graphReports } from "@/graph-reports.ts";
+import {
+  graphReports,
+  graphTerm,
+  labelQuads,
+  labelsOf,
+  reportKey,
+  reportRow,
+} from "@/graph-reports.ts";
+import type { Proof } from "@/proof.ts";
 import { expand, quadKey, quadOf } from "@/expand.ts";
 
 export { DERIVED_GRAPH };
@@ -80,12 +87,16 @@ class Core {
   #custom: CustomRule[] = [];
   #compiled: Rule[] = [];
   readonly #present: Present | undefined;
+  readonly #trace: boolean;
   readonly #meter: Meter;
   readonly #keys: TripleKeys;
   readonly #components: Components;
 
   constructor(
-    options: RuleOptions & { readonly present?: Present } = {},
+    options: RuleOptions & {
+      readonly present?: Present;
+      readonly trace?: boolean;
+    } = {},
     meter: Meter = new Meter(),
     keys: TripleKeys = new TripleKeys(),
   ) {
@@ -93,6 +104,7 @@ class Core {
     this.#keys = keys;
     this.#components = new Components(keys);
     this.#present = options.present;
+    this.#trace = options.trace ?? false;
     for (const rule of options.rules ?? []) this.#register(rule);
     this.#init();
   }
@@ -150,6 +162,7 @@ class Core {
         relations: RELATIONS,
         contentTerm: (term) => term.termType === "Literal",
         present: this.#present,
+        trace: this.#trace,
         // The OWL 2 RL rules can derive anything, so only the data can show
         // what they link; the engine checks that after it evaluates.
         strata: stratify(this.#compiled, OWL.sameAs),
@@ -318,7 +331,10 @@ class Core {
       [...gone].map((key) => [key, this.#asserted.get(key)!] as const),
     );
     const scope =
-      this.#custom.length > 0 ? undefined : this.#components.of(goneTriples);
+      // Nor can a proof outlive a premise that only part of the closure drops.
+      this.#custom.length > 0 || this.#trace
+        ? undefined
+        : this.#components.of(goneTriples);
     for (const key of gone) this.#asserted.delete(key);
     this.#components.reindex(this.#asserted, goneTriples);
     if (scope !== undefined && scope.size <= (options.maxScope ?? 50_000)) {
@@ -487,15 +503,20 @@ class Core {
   }
 
   /**
-   * reportKey is what two reports of one violation share: the rule's name, and
-   * for a rule with negation also its terms, so that one violation in one graph
+   * key is what two reports of one violation share: the rule's name, and for a
+   * rule with negation also its terms, so that one violation in one graph
    * doesn't hide another that takes several graphs.
    */
-  reportKey({ rule, terms }: CoreInconsistency): string {
+  key(report: CoreInconsistency): string {
+    const { rule } = report;
     if (!this.#compiled.some((r) => r.negated && r.name === rule)) return rule;
-    const { equality, terms: known } = this.#engine;
-    const ids = terms.map((term) => equality.find(known.id(term)));
-    return `${rule} ${ids.join(" ")}`;
+    return reportKey(report, this.#engine.terms, this.#engine.equality);
+  }
+
+  /** explain proves the row of `relation` with these terms, if it holds. */
+  explain(relation: string, terms: readonly Term[]): Proof | undefined {
+    if (!this.#ran) this.run();
+    return this.#engine.explain(relation, terms);
   }
 
   /** inconsistencies lists every OWL 2 RL `false` rule the closure violates. */
@@ -533,8 +554,6 @@ class Core {
     ]);
   }
 }
-
-const DERIVED_KEY = termKey(DERIVED_GRAPH);
 
 let baseQuads: Quad[] | undefined;
 /** axioms are the triples entailed by nothing: the axiomatic triples. */
@@ -580,10 +599,30 @@ export class Reasoner {
   constructor(options: ReasonerOptions = {}) {
     this.#mode = options.graphs ?? "per-graph";
     this.#meter = new Meter(options.limits);
-    this.#union = new Core({ rules: options.rules }, this.#meter, this.#keys);
+    this.#union = new Core(options, this.#meter, this.#keys);
     this.#alone = new GraphsAlone(this.#meter, (graph) =>
       this.#computeAlone(graph),
     );
+  }
+
+  /**
+   * explain proves an entailed triple from the asserted ones, for
+   * {@link checkProof}. It returns `undefined` when the triple is not
+   * entailed, or when the reasoner was made without `trace`. The proof takes
+   * every graph together.
+   */
+  explain(subject: Term, predicate: Term, object: Term): Proof | undefined {
+    this.#meter.check();
+    return this.#union.explain(TRIPLE, [subject, predicate, object]);
+  }
+
+  /** explainInconsistency proves one of {@link Reasoner.inconsistencies}. */
+  explainInconsistency({
+    rule,
+    terms,
+  }: Pick<Inconsistency, "rule" | "terms">): Proof | undefined {
+    this.#meter.check();
+    return this.#union.explain(INCONSISTENCY, reportRow(rule, terms));
   }
 
   /**
@@ -783,8 +822,9 @@ export class Reasoner {
       const [{ graph }] = this.#graphs.values();
       return all.map((report) => ({ ...report, graph }));
     }
-    const key = this.#union.reportKey.bind(this.#union);
-    return graphReports(all, this.#graphs, this.#alone, key);
+    return graphReports(all, this.#graphs, this.#alone, (report) =>
+      this.#union.key(report),
+    );
   }
 
   /** #plain is `true` when every triple is listed in the default graph. */
@@ -858,46 +898,17 @@ export class Reasoner {
     return { keys, inconsistencies };
   }
 
-  #graphTerm(key: string): Term {
-    if (key === DEFAULT_KEY) return dataFactory.defaultGraph();
-    if (key === DERIVED_KEY) return DERIVED_GRAPH;
-    return this.#graphs.get(key)!.graph;
-  }
-
-  /**
-   * #labelsOf returns the keys of the graphs that list an entailed triple: the
-   * default graph for an axiom, each graph that asserts it or entails it alone,
-   * else the derived graph.
-   */
   #labelsOf(key: string): string[] {
-    const axiom = this.#base().has(key);
-    const labels = new Set<string>(axiom ? [DEFAULT_KEY] : []);
-    if (this.#multi) {
-      for (const graph of this.#alone.listing(this.#graphs).get(key) ?? [])
-        labels.add(graph);
-    } else {
-      for (const [graph, { triples }] of this.#graphs) {
-        if (!axiom || triples.has(key)) labels.add(graph);
-      }
-    }
-    if (labels.size === 0) labels.add(DERIVED_KEY);
-    return [...labels];
+    const multi = this.#multi ? this.#alone : undefined;
+    return labelsOf(key, this.#base().has(key), this.#graphs, multi);
   }
 
   /** #label places each default-graph quad of the closure in its graphs. */
   #label(quads: readonly Quad[]): Quad[] {
     if (this.#plain) return [...quads];
-    const out: Quad[] = [];
-    for (const { subject, predicate, object } of quads) {
-      const key = this.#keys.of(subject, predicate, object);
-      this.#meter.work(textWork(quadSize({ subject, predicate, object })));
-      for (const gk of this.#labelsOf(key)) {
-        out.push(
-          generalizedQuad(subject, predicate, object, this.#graphTerm(gk)),
-        );
-      }
-    }
-    return out;
+    return labelQuads(quads, this.#keys, this.#meter, (key) =>
+      this.#labelsOf(key).map((graph) => graphTerm(graph, this.#graphs)),
+    );
   }
 
   /** #base is the keys of the axiomatic triples. */

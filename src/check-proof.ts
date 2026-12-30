@@ -1,0 +1,103 @@
+/**
+ * checkProof verifies a {@link Proof} on its own: it shares the rule table with
+ * the engine, but none of its joins, indexes, equality or evaluation order.
+ */
+import type { Quad, Term } from "@rdfjs/types";
+import { compileCustomRule, type CustomRule } from "@/custom-rule.ts";
+import { AXIOMS, OWL2RL_RULES, TRIPLE } from "@/owl2rl/rules.ts";
+import type { Proof, ProofFact } from "@/proof.ts";
+import { matchRule, triplePresent } from "@/proof-match.ts";
+import { Sameness } from "@/proof-sameness.ts";
+import type { Rule } from "@/rule.ts";
+
+type Given = Pick<Quad, "subject" | "predicate" | "object">;
+
+/** CheckOptions say what a proof is checked against. */
+export interface CheckOptions {
+  /** asserted are the triples taken as given. */
+  readonly asserted: Iterable<Given>;
+  /** rules are the custom rules the proof may use. */
+  readonly rules?: readonly CustomRule[];
+  /**
+   * closure is what absence is judged against, beside `asserted` and the
+   * proof's own conclusions. The checker can't tell whether it is complete, so
+   * a proof with absent patterns is invalid without it.
+   */
+  readonly closure?: Iterable<Given>;
+}
+
+/** CheckResult says whether a proof holds, and if not, which step fails. */
+export type CheckResult =
+  | { readonly valid: true; readonly conclusion: ProofFact }
+  | { readonly valid: false; readonly step: number; readonly reason: string };
+
+export function checkProof(proof: Proof, options: CheckOptions): CheckResult {
+  const sameness = new Sameness();
+  const key = (terms: readonly Term[]) =>
+    terms.map((t) => sameness.id(t)).join(" ");
+  const triples = (list: Iterable<Given>) =>
+    Array.from(list, (t) => [t.subject, t.predicate, t.object]);
+  const asserted = triples(options.asserted);
+  const given = new Set([...asserted, ...AXIOMS.map((a) => [...a])].map(key));
+  const closure = options.closure && triples(options.closure);
+  const rules = new Map<string, Rule>(OWL2RL_RULES.map((r) => [r.name, r]));
+  for (const rule of options.rules ?? []) {
+    rules.set(rule.name, compileCustomRule(rule, new Set()));
+  }
+  const absences: { step: number; pattern: ProofFact["terms"] | unknown[] }[] =
+    [];
+  for (const [index, step] of proof.steps.entries()) {
+    const invalid = (reason: string): CheckResult => ({
+      valid: false,
+      step: index,
+      reason,
+    });
+    const premises = step.premises.map((p) =>
+      p >= 0 && p < index ? proof.steps[p]!.conclusion : undefined,
+    );
+    if (premises.includes(undefined)) return invalid("premise is not earlier");
+    const { conclusion } = step;
+    if (step.rule === "asserted") {
+      if (conclusion.relation !== TRIPLE || !given.has(key(conclusion.terms))) {
+        return invalid("not an asserted triple or an axiom");
+      }
+    } else if (step.rule === "same-as") {
+      const [from] = premises;
+      if (
+        premises.length !== 1 ||
+        from!.relation !== conclusion.relation ||
+        !sameness.alike(from!.terms, conclusion.terms)
+      ) {
+        return invalid("conclusion is not the premise under other names");
+      }
+    } else {
+      const rule = rules.get(step.rule);
+      if (rule === undefined) return invalid(`unknown rule ${step.rule}`);
+      const reason = matchRule(rule, premises as ProofFact[], step, sameness);
+      if (reason !== undefined) return invalid(reason);
+      for (const pattern of step.absent) {
+        absences.push({ step: index, pattern: [...pattern] });
+      }
+    }
+    sameness.learn(conclusion);
+  }
+  const last = proof.steps.at(-1);
+  if (last === undefined) return { valid: false, step: 0, reason: "empty" };
+  // Judged last, so that every sameAs the proof shows counts against it.
+  for (const { step, pattern } of absences) {
+    if (closure === undefined) {
+      return { valid: false, step, reason: "needs a closure to check absence" };
+    }
+    const facts = [
+      ...asserted,
+      ...closure,
+      ...proof.steps
+        .filter((s) => s.conclusion.relation === TRIPLE)
+        .map((s) => s.conclusion.terms),
+    ];
+    if (triplePresent(pattern as never, facts, sameness)) {
+      return { valid: false, step, reason: "an absent pattern is present" };
+    }
+  }
+  return { valid: true, conclusion: last.conclusion };
+}

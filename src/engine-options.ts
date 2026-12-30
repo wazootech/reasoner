@@ -33,6 +33,11 @@ export interface EngineOptions {
    * triple, as the OWL 2 RL rules can, must be left out of it.
    */
   readonly strata?: ReadonlyMap<Rule, number>;
+  /**
+   * trace records why each fact holds, for {@link Engine.explain}. It takes
+   * memory for every fact, and nothing when off.
+   */
+  readonly trace?: boolean;
 }
 
 /** EngineStatistics summarize the work of the runs so far. */

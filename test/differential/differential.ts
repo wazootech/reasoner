@@ -249,7 +249,7 @@ function term(s: string) {
   return df.namedNode(E + s);
 }
 
-function quadIn([s, p, o]: T3, graph?: string): Quad {
+export function quadIn([s, p, o]: T3, graph?: string): Quad {
   return df.quad(
     term(s),
     term(p),

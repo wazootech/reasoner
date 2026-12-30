@@ -40,7 +40,7 @@ const CLASSES = [["B"], ["C1"], ["C2"]].map((l) => l.map((n) => E + n));
 const VOCABULARY = new Set([...PREDICATES.flat(), RDF_TYPE, SAME_AS]);
 
 type Random = (n: number) => number;
-function random(seed: number): Random {
+export function random(seed: number): Random {
   let state = seed * 2654435761;
   return (n) => {
     state = (Math.imul(state, 1664525) + 1013904223) | 0;
@@ -51,7 +51,7 @@ const pick = <T>(r: Random, list: readonly T[]) => list[r(list.length)]!;
 const upTo = <T>(lists: readonly T[][], layer: number) =>
   lists.slice(0, layer + 1).flat();
 
-function rules(r: Random): Spec[] {
+export function rules(r: Random): Spec[] {
   const out: Spec[] = [];
   for (let layer = 1; layer <= 2; layer++) {
     for (let index = r(2) + 1; index > 0; index--) {
@@ -113,7 +113,7 @@ const iri = (value: string) => df.namedNode(value);
 const fact = (s: string, p: string, o: string) =>
   df.quad(iri(s), iri(p), iri(o));
 
-function triple(r: Random, axioms: boolean): Quad {
+export function triple(r: Random, axioms: boolean): Quad {
   const kind = r(axioms ? 14 : 11);
   if (kind < 6) {
     return fact(pick(r, NODES), pick(r, PREDICATES[0]!), pick(r, NODES));
@@ -143,7 +143,7 @@ function triple(r: Random, axioms: boolean): Quad {
   );
 }
 
-function compile(spec: Spec): CustomRule {
+export function compile(spec: Spec): CustomRule {
   const variables = new Map<string, Variable>();
   const term = (name: string) => {
     if (!name.startsWith("?")) return iri(name);
