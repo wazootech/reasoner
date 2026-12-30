@@ -1,4 +1,4 @@
-import { assert, assertEquals } from "../asserts.ts";
+import { assert, assertEquals, assertThrows } from "../asserts.ts";
 import { test } from "node:test";
 import { dataFactory as df } from "@wazootech/sparql-engine/term";
 import type { Term } from "@rdfjs/types";
@@ -198,4 +198,88 @@ test("without trace, and for what is not entailed, there is no proof", () => {
       absent: [],
     },
   ]);
+});
+
+// Forgeries an adversarial review built.
+const x = variables() as Record<string, Variable>;
+const w = new Variable("w");
+const forge = (rule: CustomRule, given: typeof asserted, extra: ProofStep) =>
+  checkProof(
+    {
+      steps: [
+        {
+          rule: "asserted",
+          premises: [],
+          conclusion: {
+            relation: "triple",
+            terms: [given[0]!.subject, given[0]!.predicate, given[0]!.object],
+          },
+          absent: [],
+        },
+        extra,
+      ],
+    },
+    { asserted: given, rules: [rule], closure: [] },
+  );
+const step = (
+  rule: string,
+  to: string,
+  absent: ProofStep["absent"],
+  premises = [0],
+): ProofStep => ({
+  rule,
+  premises,
+  conclusion: { relation: "triple", terms: [ex("p"), RDF_TYPE, ex(to)] },
+  absent,
+});
+
+test("one wildcard may not stand for two of the rule's", () => {
+  const quiet: CustomRule = {
+    name: "quiet",
+    body: [[x.x!, RDF_TYPE, ex("P")], { not: [x._a!, ex("knows"), x._b!] }],
+    head: [[x.x!, RDF_TYPE, ex("Lonely")]],
+  };
+  const given = [t("p", RDF_TYPE, "P"), t("ann", ex("knows"), "bob")];
+  const forged = step("quiet", "Lonely", [[w, ex("knows"), w]]);
+  assertEquals(forge(quiet, given, forged).valid, false);
+});
+
+test("absence counts what is asserted, under any of its names", () => {
+  const allow: CustomRule = {
+    name: "allow",
+    body: [
+      [x.x!, RDF_TYPE, ex("Action")],
+      { not: [x.x!, ex("blocked"), ex("yes")] },
+    ],
+    head: [[x.x!, RDF_TYPE, ex("Allowed")]],
+  };
+  const given = [
+    t("p", RDF_TYPE, "Action"),
+    t("p2", ex("blocked"), "yes"),
+    t("p", SAME_AS, "p2"),
+  ];
+  const absent = [[ex("p"), ex("blocked"), ex("yes")]];
+  const forged = step("allow", "Allowed", absent);
+  assertEquals(
+    reason(forge(allow, given, forged)),
+    "an absent pattern is present",
+  );
+});
+
+test("a malformed proof is invalid rather than an error", () => {
+  const given = [t("p", RDF_TYPE, "Action")];
+  const short = step("unapproved", "Blocked", [[w, ex("approves")]]);
+  assertEquals(forge(block, given, short).valid, false);
+  const half = step("unapproved", "Blocked", [], [0.5]);
+  assertEquals(reason(forge(block, given, half)), "premise is not earlier");
+});
+
+test("proof step names are not rule names", () => {
+  for (const name of ["asserted", "same-as"]) {
+    assertThrows(
+      () => new Reasoner({ rules: [{ ...block, name }] }),
+      Error,
+      "reserved",
+    );
+  }
 });

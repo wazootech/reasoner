@@ -6,9 +6,10 @@ import type { Quad, Term } from "@rdfjs/types";
 import { compileCustomRule, type CustomRule } from "@/custom-rule.ts";
 import { AXIOMS, OWL2RL_RULES, TRIPLE } from "@/owl2rl/rules.ts";
 import type { Proof, ProofFact } from "@/proof.ts";
-import { matchRule, triplePresent } from "@/proof-match.ts";
+import { presence } from "@/proof-absence.ts";
+import { matchRule } from "@/proof-match.ts";
 import { Sameness } from "@/proof-sameness.ts";
-import type { Rule } from "@/rule.ts";
+import type { Rule, Variable } from "@/rule.ts";
 
 type Given = Pick<Quad, "subject" | "predicate" | "object">;
 
@@ -44,7 +45,7 @@ export function checkProof(proof: Proof, options: CheckOptions): CheckResult {
   for (const rule of options.rules ?? []) {
     rules.set(rule.name, compileCustomRule(rule, new Set()));
   }
-  const absences: { step: number; pattern: ProofFact["terms"] | unknown[] }[] =
+  const absences: { step: number; pattern: readonly (Term | Variable)[] }[] =
     [];
   for (const [index, step] of proof.steps.entries()) {
     const invalid = (reason: string): CheckResult => ({
@@ -53,7 +54,9 @@ export function checkProof(proof: Proof, options: CheckOptions): CheckResult {
       reason,
     });
     const premises = step.premises.map((p) =>
-      p >= 0 && p < index ? proof.steps[p]!.conclusion : undefined,
+      Number.isInteger(p) && p >= 0 && p < index
+        ? proof.steps[p]!.conclusion
+        : undefined,
     );
     if (premises.includes(undefined)) return invalid("premise is not earlier");
     const { conclusion } = step;
@@ -76,28 +79,36 @@ export function checkProof(proof: Proof, options: CheckOptions): CheckResult {
       const reason = matchRule(rule, premises as ProofFact[], step, sameness);
       if (reason !== undefined) return invalid(reason);
       for (const pattern of step.absent) {
-        absences.push({ step: index, pattern: [...pattern] });
+        absences.push({ step: index, pattern });
       }
     }
     sameness.learn(conclusion);
   }
   const last = proof.steps.at(-1);
   if (last === undefined) return { valid: false, step: 0, reason: "empty" };
-  // Judged last, so that every sameAs the proof shows counts against it.
-  for (const { step, pattern } of absences) {
-    if (closure === undefined) {
-      return { valid: false, step, reason: "needs a closure to check absence" };
-    }
-    const facts = [
-      ...asserted,
-      ...closure,
-      ...proof.steps
-        .filter((s) => s.conclusion.relation === TRIPLE)
-        .map((s) => s.conclusion.terms),
-    ];
-    if (triplePresent(pattern as never, facts, sameness)) {
-      return { valid: false, step, reason: "an absent pattern is present" };
-    }
+  const [first] = absences;
+  if (first === undefined) {
+    return { valid: true, conclusion: last.conclusion };
+  }
+  if (closure === undefined) {
+    const reason = "needs a closure to check absence";
+    return { valid: false, step: first.step, reason };
+  }
+  // Judged last, against everything the checker holds and every sameAs in it.
+  const facts = [
+    ...asserted,
+    ...AXIOMS,
+    ...closure,
+    ...proof.steps
+      .filter((s) => s.conclusion.relation === TRIPLE)
+      .map((s) => s.conclusion.terms),
+  ];
+  for (const terms of facts) sameness.learn({ relation: TRIPLE, terms });
+  const present = presence(facts, sameness);
+  const broken = absences.find(({ pattern }) => present(pattern));
+  if (broken !== undefined) {
+    const reason = "an absent pattern is present";
+    return { valid: false, step: broken.step, reason };
   }
   return { valid: true, conclusion: last.conclusion };
 }

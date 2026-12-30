@@ -1,5 +1,3 @@
-import type { Term } from "@rdfjs/types";
-import { OWL } from "@/owl2rl/vocabulary.ts";
 import type { ProofFact, ProofStep } from "@/proof.ts";
 import type { Sameness } from "@/proof-sameness.ts";
 import {
@@ -100,44 +98,30 @@ function absentAsRequired(
 ): boolean {
   const negated = rule.negated ?? [];
   if (negated.length !== step.absent.length) return false;
-  return negated.every((atom, i) =>
-    atom.args.every((arg, column) => {
-      const listed = step.absent[i]![column]!;
+  return negated.every((atom, i) => {
+    const pattern = step.absent[i]!;
+    if (pattern.length !== atom.args.length) return false;
+    // Variables the body leaves open and the listed wildcards pair off one to
+    // one: a wildcard used twice would check less than the rule asks.
+    const wildcards = new Map<Variable, Variable>();
+    const used = new Map<Variable, Variable>();
+    return atom.args.every((arg, column) => {
+      const listed = pattern[column]!;
       const wanted =
         arg instanceof Variable ? bound.get(arg) : sameness.id(arg);
-      // Only a variable the body leaves open may stay a wildcard.
-      if (wanted === undefined) return listed instanceof Variable;
-      return (
-        !(listed instanceof Variable) &&
-        sameness.same(wanted, sameness.id(listed))
-      );
-    }),
-  );
-}
-
-/** triplePresent is `true` when some triple matches `pattern`. */
-export function triplePresent(
-  pattern: readonly (Term | Variable)[],
-  triples: readonly (readonly Term[])[],
-  sameness: Sameness,
-): boolean {
-  const [s, p, o] = pattern as [Term, Term, Term];
-  const isSameAs =
-    !(p instanceof Variable) &&
-    sameness.same(sameness.id(p), sameness.id(OWL.sameAs));
-  // A term is the same as itself, which no triple states.
-  if (isSameAs && (s instanceof Variable || o instanceof Variable)) return true;
-  if (isSameAs && sameness.same(sameness.id(s), sameness.id(o))) return true;
-  return triples.some((triple) => {
-    const wildcards = new Map<Variable, number>();
-    return pattern.every((arg, column) => {
-      const found = sameness.id(triple[column]!);
-      if (!(arg instanceof Variable)) {
-        return sameness.same(sameness.id(arg), found);
+      if (wanted !== undefined) {
+        return (
+          !(listed instanceof Variable) &&
+          sameness.same(wanted, sameness.id(listed))
+        );
       }
-      const known = wildcards.get(arg);
-      if (known === undefined) wildcards.set(arg, found);
-      return known === undefined || sameness.same(known, found);
+      const open = arg as Variable;
+      if (!(listed instanceof Variable)) return false;
+      if ((wildcards.get(open) ?? listed) !== listed) return false;
+      if ((used.get(listed) ?? open) !== open) return false;
+      wildcards.set(open, listed);
+      used.set(listed, open);
+      return true;
     });
   });
 }

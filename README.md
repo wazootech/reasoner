@@ -127,7 +127,7 @@ reasoner.addRule(anotherRule); // also fine after run(); recomputes once
   run), because a custom rule can relate any triples.
 - An invalid rule throws an `Error`: unbound head variable, empty body, no head
   and no `inconsistent`, a literal or blank-node head predicate, a duplicate
-  name, or a name that is an OWL 2 RL rule name.
+  name, or a name that is an OWL 2 RL rule name, `asserted` or `same-as`.
 
 ### Negation
 
