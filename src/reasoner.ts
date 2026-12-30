@@ -41,6 +41,7 @@ import {
   type Triple,
 } from "@/reasoner-types.ts";
 import { findGone } from "@/find-gone.ts";
+import { graphReports } from "@/graph-reports.ts";
 import { expand, quadKey, quadOf } from "@/expand.ts";
 
 export { DERIVED_GRAPH };
@@ -247,13 +248,14 @@ class Core {
 
   /** replace changes the asserted triples and computes the closure afresh. */
   replace(deletions: Iterable<Triple>, insertions: Iterable<Triple>): void {
+    const gone = new Map<string, readonly [Term, Term, Term]>();
     for (const { subject, predicate, object } of deletions) {
       const key = this.#keys.of(subject, predicate, object);
       const triple = this.#asserted.get(key);
-      if (triple === undefined) continue;
+      if (triple !== undefined) gone.set(key, triple);
       this.#asserted.delete(key);
-      this.#components.reindex(this.#asserted, new Map([[key, triple]]));
     }
+    this.#components.reindex(this.#asserted, gone);
     this.#reset();
     this.add(insertions);
     this.run();
@@ -458,7 +460,11 @@ class Core {
    */
   *closure(view: ClosureView = "complete"): Generator<Quad> {
     if (!this.#ran) this.run();
+    const engine = this.#engine;
     for (const fact of this.#triples.facts()) {
+      if (engine !== this.#engine) {
+        throw new Error("The reasoner changed while its closure was read");
+      }
       for (const [s, p, o] of expand(
         fact,
         this.#engine.equality,
@@ -478,6 +484,13 @@ class Core {
     if (ids.some((id) => id === undefined)) return false;
     const equality = this.#engine.equality;
     return this.#triples.has(ids.map((id) => equality.find(id!)));
+  }
+
+  /** reportKey is what two reports of one violation share. */
+  reportKey({ rule, terms }: CoreInconsistency): string {
+    const { equality, terms: known } = this.#engine;
+    const ids = terms.map((term) => equality.find(known.id(term)));
+    return `${rule} ${ids.join(" ")}`;
   }
 
   /** inconsistencies lists every OWL 2 RL `false` rule the closure violates. */
@@ -694,6 +707,8 @@ export class Reasoner {
     view: ClosureView,
     options: RetractOptions,
   ): { removed: Quad[]; added: Quad[] } {
+    // A malformed quad throws here, before anything is taken away.
+    for (const q of insertions) this.#keys.of(q.subject, q.predicate, q.object);
     const before = this.#listing(view);
     const { gone, lost } = findGone(
       deletions,
@@ -763,21 +778,8 @@ export class Reasoner {
       const [{ graph }] = this.#graphs.values();
       return all.map((report) => ({ ...report, graph }));
     }
-    const reports: Inconsistency[] = [];
-    const known = new Set<string>();
-    this.#alone.listing(this.#graphs);
-    for (const [key, { graph }] of this.#graphs) {
-      for (const report of this.#alone.of(key, this.#graphs).inconsistencies) {
-        known.add(report.rule);
-        reports.push({ ...report, graph });
-      }
-    }
-    for (const report of all) {
-      if (!known.has(report.rule)) {
-        reports.push({ ...report, graph: DERIVED_GRAPH });
-      }
-    }
-    return reports;
+    const key = this.#union.reportKey.bind(this.#union);
+    return graphReports(all, this.#graphs, this.#alone, key);
   }
 
   /** #plain is `true` when every triple is listed in the default graph. */

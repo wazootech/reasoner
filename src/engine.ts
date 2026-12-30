@@ -96,7 +96,8 @@ export class Engine {
     this.#present = options.present;
     const strata = options.strata ?? stratify(rules, options.sameAs);
     this.#rules = rules.map((rule) => {
-      const stratum = strata.get(rule) ?? 0;
+      // A rule with negation left out of `strata` still runs, in the first one.
+      const stratum = strata.get(rule) ?? (rule.negated?.length ? 1 : 0);
       this.#strata = Math.max(this.#strata, stratum);
       return compile(
         rule,
@@ -467,7 +468,7 @@ export class Engine {
   ): void {
     if (step === plan.length) {
       if (rule.negated.length > 0) {
-        this.#deferred.defer(rule, binding);
+        this.#deferred.defer(rule, binding, (a) => this.#isPresent(a));
         return;
       }
       for (const head of rule.head) {

@@ -48,16 +48,27 @@ interface Candidate {
  */
 export type Present = (pattern: readonly (Term | number)[]) => boolean;
 
+const keyOf = (patterns: readonly Absent[]) =>
+  patterns.map(({ relation, args }) => `${relation.name} ${args}`).join(";");
+
 /**
  * Deferred holds the firings of negation rules until the positive rules reach a
  * fixpoint, so that what they find absent does not depend on rule or fact order.
  */
 export class Deferred {
-  #pending: Candidate[] = [];
-  #relied: (Absent & { readonly rule: string })[] = [];
+  /** #pending and #relied are keyed, so that equal firings count once. */
+  #pending = new Map<string, Candidate>();
+  #relied = new Map<string, Absent & { readonly rule: string }>();
 
-  /** defer queues the firing of `rule` under `binding`. */
-  defer(rule: CompiledRule, binding: readonly number[]): void {
+  /**
+   * defer queues the firing of `rule` under `binding`, unless it is blocked
+   * already: facts are only added, so what is present stays present.
+   */
+  defer(
+    rule: CompiledRule,
+    binding: readonly number[],
+    present: (absent: Absent) => boolean,
+  ): void {
     const value = (arg: number) => {
       if (arg >= 0) return arg;
       const bound = binding[-arg - 1]!;
@@ -67,11 +78,11 @@ export class Deferred {
       relation,
       args: args.map(value),
     });
-    this.#pending.push({
-      rule: rule.name,
-      head: rule.head.map(ground),
-      absent: rule.negated.map(ground),
-    });
+    const absent = rule.negated.map(ground);
+    if (absent.some(present)) return;
+    const head = rule.head.map(ground);
+    const key = `${rule.name}\0${keyOf(head)}\0${keyOf(absent)}`;
+    this.#pending.set(key, { rule: rule.name, head, absent });
   }
 
   /**
@@ -79,18 +90,21 @@ export class Deferred {
    * match nothing. All are judged before any of them derives a fact.
    */
   admit(present: (absent: Absent) => boolean): Candidate[] {
-    const pending = this.#pending;
-    this.#pending = [];
+    const pending = [...this.#pending.values()];
+    this.#pending.clear();
     const admitted = pending.filter((c) => !c.absent.some(present));
     for (const { rule, absent } of admitted) {
-      for (const pattern of absent) this.#relied.push({ ...pattern, rule });
+      for (const pattern of absent) {
+        const key = `${rule}\0${keyOf([pattern])}`;
+        this.#relied.set(key, { ...pattern, rule });
+      }
     }
     return admitted;
   }
 
   /** broken names a rule that relied as absent on what now exists, if any. */
   broken(present: (absent: Absent) => boolean): string | undefined {
-    return this.#relied.find(present)?.rule;
+    return [...this.#relied.values()].find(present)?.rule;
   }
 }
 

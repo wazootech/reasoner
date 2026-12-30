@@ -29,7 +29,7 @@ export interface EngineOptions {
   readonly present?: Present;
   /**
    * strata orders the rules with negation, and defaults to `stratify` over all
-   * rules. A rule it leaves out is in stratum 0. Rules that can derive any
+   * rules. A rule it leaves out is in stratum 0, or 1 if it has negation. Rules that can derive any
    * triple, as the OWL 2 RL rules can, must be left out of it.
    */
   readonly strata?: ReadonlyMap<Rule, number>;
