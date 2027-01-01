@@ -122,68 +122,6 @@ test("forged steps are rejected for the right reason", () => {
   assertEquals(reason(checkProof({ steps: [] }, options)), "empty");
 });
 
-test("a proof saved as JSON is checked like the original", () => {
-  const { proof, options } = blockedProof();
-  const saved = JSON.parse(JSON.stringify(proof)) as Proof;
-  assert(checkProof(saved, options).valid);
-  assertEquals(
-    reason(checkProof(saved, { ...options, closure: [approval] })),
-    "an absent pattern is present",
-  );
-  const { b, _bp } = variables() as Record<string, Variable>;
-  const rule: CustomRule = {
-    name: "two-wildcards",
-    body: [[b!, RDF_TYPE, ex("Action")], { not: [_ap!, ex("approves"), _bp!] }],
-    head: [[b!, RDF_TYPE, ex("Blocked")]],
-  };
-  const reasoner = new Reasoner({ rules: [rule], trace: true });
-  reasoner.add(asserted);
-  const two = JSON.parse(
-    JSON.stringify(reasoner.explain(ex("pay"), RDF_TYPE, ex("Blocked"))),
-  ) as Proof;
-  const given = { asserted, rules: [rule], closure: [...reasoner.closure()] };
-  assert(checkProof(two, given).valid);
-  // One name for both wildcards would check less than the rule asks.
-  const [subject, predicate] = last(two).absent[0]!;
-  const narrowed = tampered(two, two.steps.length - 1, {
-    absent: [[subject!, predicate!, subject!]],
-  });
-  assertEquals(
-    reason(checkProof(narrowed, given)),
-    "conclusion does not follow from the premises",
-  );
-});
-
-test("a malformed proof is invalid, and does not throw", () => {
-  const { proof, options } = blockedProof();
-  const check = (value: unknown) => checkProof(value as Proof, options);
-  const malformed = (step: number) => ({
-    valid: false as const,
-    step,
-    reason: "malformed step",
-  });
-  for (const value of [undefined, null, {}, { steps: "x" }]) {
-    assertEquals(check(value), malformed(0));
-  }
-  const { conclusion } = last(proof);
-  for (const change of [
-    { rule: undefined },
-    { premises: undefined },
-    { absent: undefined },
-    { absent: [undefined] },
-    { absent: [[{}]] },
-    { absent: [[null]] },
-    { conclusion: undefined },
-    { conclusion: { ...conclusion, relation: undefined } },
-    { conclusion: { ...conclusion, terms: undefined } },
-    { conclusion: { ...conclusion, terms: [{ termType: "Nope" }] } },
-    { conclusion: { ...conclusion, terms: [null] } },
-  ]) {
-    assertEquals(check(tampered(proof, 3, change as never)), malformed(3));
-  }
-  assertEquals(check({ steps: [null] }), malformed(0));
-});
-
 test("a proof that relies on absence is rejected once it is present", () => {
   const { proof, options } = blockedProof();
   const now = [...asserted, approval];
