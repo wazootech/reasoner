@@ -1,7 +1,7 @@
 # @wazootech/reasoner
 
-[![npm](https://img.shields.io/npm/v/%40wazootech%2Freasoner)](https://www.npmjs.com/package/@wazootech/reasoner)
-[![npm downloads](https://img.shields.io/npm/dm/%40wazootech%2Freasoner)](https://www.npmjs.com/package/@wazootech/reasoner)
+[![npm](https://img.shields.io/npm/v/%40wazootech%2Freasoner)](https://npmx.dev/package/@wazootech/reasoner)
+[![npm downloads](https://img.shields.io/npm/dm/%40wazootech%2Freasoner)](https://npmx.dev/package/@wazootech/reasoner)
 
 An OWL 2 RL reasoner over RDF/JS quad stores, built alongside
 [`@wazootech/sparql-engine`](https://github.com/wazootech/sparql-engine).
