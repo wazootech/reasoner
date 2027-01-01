@@ -157,7 +157,7 @@ const { removed } = reasoner.update([], [approval]); // removed has the block
   start with `_`, so that a misspelled variable is an error, not a wildcard.
 - Absence is judged after everything the pattern depends on is derived.
   `not [x, sameAs, y]` holds only when `x` and `y` are not known to be the same
-  term.
+  term. Every term is the same as itself, so a wildcard there is an error.
 - Absence is judged against every graph, in both graph modes: an approval in any
   graph counts. Check who can write to the graphs you reason over.
 - A rule set where what a rule requires to be absent depends on what it derives

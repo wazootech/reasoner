@@ -125,11 +125,3 @@ test("a rule depending on itself through one of many patterns is refused", () =>
     "stratified",
   );
 });
-
-test("everything is the same as something, so this never fires", () => {
-  const r = new Reasoner({
-    rules: [block({ not: [a!, SAME_AS, _o!] })],
-  });
-  r.add([isA("pay", "Action")]);
-  assertFalse(blocked(r, "pay"));
-});

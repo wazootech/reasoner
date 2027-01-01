@@ -76,6 +76,28 @@ test("unsafe negation is rejected", () => {
   );
 });
 
+test("a negated sameAs that never holds is rejected", () => {
+  const isAction = [x!, RDF_TYPE, ex("Action")] as const;
+  const head = [[x!, RDF_TYPE, ex("Blocked")]] as const;
+  for (const not of [
+    [x!, SAME_AS, _x!],
+    [_x!, SAME_AS, x!],
+    [x!, SAME_AS, x!],
+  ] as const) {
+    assertThrows(
+      () => new Reasoner({ rules: [rule("dead", [isAction, { not }], head)] }),
+      Error,
+      "never holds",
+    );
+  }
+  const other = { not: [x!, SAME_AS, ex("a")] } as const;
+  const reasoner = new Reasoner({
+    rules: [rule("others", [isAction, other], head)],
+  });
+  reasoner.add([isA("a", "Action"), isA("b", "Action")]);
+  assertEquals([blocked(reasoner, "a"), blocked(reasoner, "b")], [false, true]);
+});
+
 test("unstratifiable rules are rejected and leave the reasoner usable", () => {
   const self = rule(
     "self",
