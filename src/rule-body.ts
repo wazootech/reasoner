@@ -52,7 +52,10 @@ export function splitBody(
     }
     const [s, p, o] = pattern;
     const open = [s, o].some((arg) => wildcards.has(arg as Variable));
-    if (!(p instanceof Variable) && OWL.sameAs.equals(p) && (open || s === o)) {
+    const same =
+      s === o ||
+      !(s instanceof Variable || o instanceof Variable || !s.equals(o));
+    if (!(p instanceof Variable) && OWL.sameAs.equals(p) && (open || same)) {
       fail(
         `negated body pattern ${index + 1} never holds, ` +
           `because every term is owl:sameAs itself`,
