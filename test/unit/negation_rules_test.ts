@@ -83,6 +83,7 @@ test("a negated sameAs that never holds is rejected", () => {
     [x!, SAME_AS, _x!],
     [_x!, SAME_AS, x!],
     [x!, SAME_AS, x!],
+    [ex("a"), SAME_AS, ex("a")],
   ] as const) {
     assertThrows(
       () => new Reasoner({ rules: [rule("dead", [isAction, { not }], head)] }),

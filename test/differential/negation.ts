@@ -74,8 +74,13 @@ export function rules(r: Random): Spec[] {
         const wild = `?_w${n}`;
         const argument = (end = "") => (r(3) ? term() : wild + end);
         const kind = r(8);
-        if (kind === 0) negated.push([term(), SAME_AS, term()]);
-        else if (kind <= 2) {
+        if (kind === 0) {
+          // The same term twice never holds, which the reasoner refuses.
+          const subject = term();
+          let object = term();
+          while (object === subject) object = term();
+          negated.push([subject, SAME_AS, object]);
+        } else if (kind <= 2) {
           negated.push([
             argument(),
             RDF_TYPE,
