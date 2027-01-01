@@ -1,10 +1,18 @@
 import type { Term } from "@rdfjs/types";
 import { Equality } from "@/equality.ts";
 import { type Holding, Meter } from "@/limits.ts";
-import type { CompiledAtom, CompiledRule, CompiledStep, Seed } from "@/plan.ts";
+import type { CompiledAtom, CompiledRule, CompiledStep } from "@/plan.ts";
 import { compile } from "@/compile.ts";
-import { Deferred, matches, ReasonerStratificationError } from "@/negation.ts";
+import {
+  type Absent,
+  Deferred,
+  matches,
+  ReasonerStratificationError,
+} from "@/negation.ts";
 import { stratify } from "@/stratify.ts";
+import { explainFact, type Proof } from "@/proof.ts";
+import { mayFire, seedFacts } from "@/seeds.ts";
+import { type Because, type Step, Tracer } from "@/tracer.ts";
 import type { EngineOptions, EngineStatistics } from "@/engine-options.ts";
 import { type Fact, Relation } from "@/relation.ts";
 import type { BuiltinContext, Rule } from "@/rule.ts";
@@ -40,6 +48,7 @@ export class Engine {
   #present: EngineOptions["present"];
   /** #closed is set by a run with negation, after which facts can't be added. */
   #closed = false;
+  #tracer: Tracer | undefined;
   #equalityRelation: Relation;
   #sameAs: number;
   #clock = 0;
@@ -94,6 +103,7 @@ export class Engine {
       },
     };
     this.#present = options.present;
+    if (options.trace) this.#tracer = new Tracer();
     const strata = options.strata ?? stratify(rules, options.sameAs);
     this.#rules = rules.map((rule) => {
       // A rule with negation left out of `strata` still runs, in the first one.
@@ -205,6 +215,7 @@ export class Engine {
       for (const id of ids) relation.forget(id);
     }
     this.equality.reset(ids);
+    this.#tracer?.purge(ids);
     for (const id of ids) {
       this.#contentful.delete(id);
       this.#constantRoots.delete(id);
@@ -223,8 +234,10 @@ export class Engine {
       const admitted = this.#deferred.admit(present);
       if (admitted.length > 0) {
         this.#clock++;
-        for (const { head } of admitted) {
-          for (const { relation, args } of head) this.#store(relation, args);
+        for (const { head, because } of admitted) {
+          for (const { relation, args } of head) {
+            this.#store(relation, args, false, because);
+          }
         }
         this.#fixpoint();
       } else if (this.#level < this.#strata) {
@@ -249,10 +262,25 @@ export class Engine {
         this.#meter.work(1);
         const bound = this.#unify(atom, fact.args, binding);
         if (bound === null) continue;
+        this.#tracer?.match(atom, fact);
         this.#join(rule, plan, 0, binding);
         for (const slot of bound) binding[slot] = UNBOUND;
       }
     }
+  }
+
+  /**
+   * explain returns why the fact with these terms holds, or `undefined` when it
+   * does not, or the engine does not trace.
+   */
+  explain(relation: string, terms: readonly Term[]): Proof | undefined {
+    const args = terms.map((term) => this.terms.lookup(term)!);
+    if (this.#tracer === undefined || args.includes(undefined!)) {
+      return undefined;
+    }
+    const canonical = args.map((id) => this.equality.find(id));
+    const stored = this.relation(relation);
+    return explainFact(this.#tracer, stored, args, canonical, this.terms);
   }
 
   #isPresent(absent: { relation: Relation; args: readonly number[] }): boolean {
@@ -282,14 +310,21 @@ export class Engine {
         if (rule.negated.length > 0 && rule.stratum > this.#level) continue;
         const binding = Array.from({ length: rule.slots }, () => UNBOUND);
         for (const seed of rule.seeds) {
-          if (!this.#mayFire(seed)) continue;
-          const facts = this.#seedFacts(delta, grouped, seed);
+          if (!mayFire(seed, this.equality, this.#meter)) continue;
+          const facts = seedFacts(
+            delta,
+            grouped,
+            seed,
+            this.equality,
+            this.#meter,
+          );
           if (facts === undefined) continue;
           for (const fact of facts) {
             this.#meter.work(1);
             if (fact.diedAt !== Infinity) continue;
             const bound = this.#unify(seed.atom, fact.args, binding);
             if (bound === null) continue;
+            this.#tracer?.match(seed.atom, fact);
             this.#join(rule, seed.plan, 0, binding);
             for (const slot of bound) binding[slot] = UNBOUND;
           }
@@ -299,63 +334,15 @@ export class Engine {
     }
   }
 
-  /**
-   * mayFire is `false` when another body atom of `seed` matches no live fact
-   * at the start of the round: its relation is empty, or one of its constant
-   * columns holds no live fact. Skipping is sound under semi-naive evaluation.
-   * A firing's newest fact is in some round's delta, and every older premise
-   * is stored by then, so the seed for that newest fact's atom sees every
-   * guard non-empty and is not skipped. Only the per-column indexes every
-   * relation already keeps are read, so no index is created.
-   */
-  #mayFire(seed: Seed): boolean {
-    for (const atom of seed.guards) {
-      if (atom.relation.size === 0) return false;
-      for (let column = 0; column < atom.args.length; column++) {
-        const arg = atom.args[column]!;
-        if (arg < 0) continue;
-        const facts = atom.relation.column(column, this.equality.find(arg));
-        const live = facts.findIndex((fact) => fact.diedAt === Infinity);
-        this.#meter.work(live === -1 ? facts.length : live);
-        if (live === -1) return false;
-      }
-    }
-    return true;
-  }
-
-  /** seedFacts returns the delta facts `seed` can match, grouping on demand. */
-  #seedFacts(
-    delta: Map<Relation, Fact[]>,
-    grouped: Map<Relation, Map<number, Fact[]>[]>,
-    seed: Seed,
-  ): readonly Fact[] | undefined {
-    const relation = seed.atom.relation;
-    const facts = delta.get(relation);
-    if (facts === undefined || seed.keyColumn < 0) return facts;
-    let columns = grouped.get(relation);
-    if (columns === undefined) {
-      columns = [];
-      grouped.set(relation, columns);
-    }
-    let groups = columns[seed.keyColumn];
-    if (groups === undefined) {
-      groups = new Map();
-      this.#meter.work(facts.length);
-      for (const fact of facts) {
-        const id = fact.args[seed.keyColumn]!;
-        const group = groups.get(id);
-        if (group === undefined) groups.set(id, [fact]);
-        else group.push(fact);
-      }
-      columns[seed.keyColumn] = groups;
-    }
-    const constant = this.equality.find(seed.atom.args[seed.keyColumn]!);
-    return groups.get(constant);
-  }
-
-  #store(relation: Relation, args: readonly number[], given = false): boolean {
+  #store(
+    relation: Relation,
+    args: readonly number[],
+    given = false,
+    because?: Because,
+  ): boolean {
     const equality = this.equality;
     const canonical = args.map((id) => equality.find(id));
+    let noted: Step | undefined;
     if (
       relation === this.#equalityRelation &&
       canonical[1] === equality.find(this.#sameAs) &&
@@ -368,6 +355,8 @@ export class Engine {
       const leftConstant = this.#constantRoots.has(left);
       const rightConstant = this.#constantRoots.has(right);
       const absorbed = equality.union(left, right, this.#clock);
+      noted = this.#tracer?.note({ relation, args }, because);
+      if (noted !== undefined) this.#tracer!.linked(left, right, noted);
       if (absorbed !== undefined) {
         this.statistics.merges++;
         this.#absorbed.push(absorbed);
@@ -394,6 +383,10 @@ export class Engine {
     }
     const fact = relation.insert(canonical, this.#clock);
     if (fact === undefined) return false;
+    this.#tracer?.stored(
+      fact,
+      noted ?? this.#tracer.note({ relation, args }, because),
+    );
     if (!given) this.#holding.store();
     this.#recorded?.push(fact);
     this.statistics.derivations++;
@@ -426,7 +419,8 @@ export class Engine {
             this.#meter.work(1);
             if (fact.diedAt !== Infinity) continue;
             relation.retire(fact, this.#clock);
-            this.#store(relation, fact.args);
+            const because = this.#tracer?.renamed(fact);
+            this.#store(relation, fact.args, false, because);
           }
         }
         relation.forget(absorbed);
@@ -468,14 +462,16 @@ export class Engine {
   ): void {
     if (step === plan.length) {
       if (rule.negated.length > 0) {
-        this.#deferred.defer(rule, binding, (a) => this.#isPresent(a));
+        const present = (a: Absent) => this.#isPresent(a);
+        this.#deferred.defer(rule, binding, present, this.#tracer);
         return;
       }
+      const because = this.#tracer?.firing(rule, binding, []);
       for (const head of rule.head) {
         const args = head.args.map((arg) =>
           arg >= 0 ? arg : binding[-arg - 1]!,
         );
-        this.#store(head.relation, args);
+        this.#store(head.relation, args, false, because);
       }
       return;
     }
@@ -522,6 +518,7 @@ export class Engine {
       if (fact.diedAt !== Infinity) continue;
       const bound = this.#unify(current, fact.args, binding);
       if (bound === null) continue;
+      this.#tracer?.match(current, fact);
       this.#join(rule, plan, step + 1, binding);
       for (const slot of bound) binding[slot] = UNBOUND;
     }

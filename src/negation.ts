@@ -1,6 +1,7 @@
 import type { Term } from "@rdfjs/types";
 import type { CompiledAtom, CompiledRule } from "@/plan.ts";
 import type { Relation } from "@/relation.ts";
+import type { Because, Tracer } from "@/tracer.ts";
 
 /**
  * ReasonerStratificationError says that the data links a rule's negated pattern
@@ -30,7 +31,7 @@ export class ReasonerStratificationError extends Error {
 export type Ground = readonly number[];
 
 /** Absent is a negated pattern a firing relies on. */
-interface Absent {
+export interface Absent {
   readonly relation: Relation;
   readonly args: Ground;
 }
@@ -40,6 +41,8 @@ interface Candidate {
   readonly rule: string;
   readonly head: readonly { relation: Relation; args: readonly number[] }[];
   readonly absent: readonly Absent[];
+  /** because is why it fires, when tracing. */
+  readonly because: Because | undefined;
 }
 
 /**
@@ -68,6 +71,7 @@ export class Deferred {
     rule: CompiledRule,
     binding: readonly number[],
     present: (absent: Absent) => boolean,
+    tracer?: Tracer,
   ): void {
     const value = (arg: number) => {
       if (arg >= 0) return arg;
@@ -82,7 +86,9 @@ export class Deferred {
     if (absent.some(present)) return;
     const head = rule.head.map(ground);
     const key = `${rule.name}\0${keyOf(head)}\0${keyOf(absent)}`;
-    this.#pending.set(key, { rule: rule.name, head, absent });
+    if (this.#pending.has(key)) return;
+    const because = tracer?.firing(rule, binding, absent);
+    this.#pending.set(key, { rule: rule.name, head, absent, because });
   }
 
   /**

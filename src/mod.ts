@@ -39,3 +39,9 @@ export {
   variables,
 } from "@/rule.ts";
 export { AXIOMS, COMPLEMENT_PREFIX, OWL2RL_RULES } from "@/owl2rl/rules.ts";
+export {
+  checkProof,
+  type CheckOptions,
+  type CheckResult,
+} from "@/check-proof.ts";
+export { type Proof, type ProofFact, type ProofStep } from "@/proof.ts";

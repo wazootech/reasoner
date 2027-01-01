@@ -121,6 +121,9 @@ export function compileCustomRule(
     fail("name must be a non-empty string");
   }
   if (RESERVED.has(rule.name)) fail("name is an OWL 2 RL rule name");
+  if (rule.name === "asserted" || rule.name === "same-as") {
+    fail("name is reserved for a proof step");
+  }
   if (taken.has(rule.name)) fail("name is already registered");
   if (!Array.isArray(rule.body) || rule.body.length === 0) {
     fail("body needs at least one pattern");

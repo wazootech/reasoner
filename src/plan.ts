@@ -27,6 +27,8 @@ export interface CompiledRule {
   readonly slots: number;
   readonly head: readonly CompiledAtom[];
   readonly negated: readonly CompiledAtom[];
+  /** atoms are the body atoms, in the rule's order. */
+  readonly atoms: readonly CompiledAtom[];
   /** stratum is 0 for a rule that always runs; see `stratify`. */
   readonly stratum: number;
   /** plans[i] joins the rest of the body after seeding body atom `atoms[i]`. */

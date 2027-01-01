@@ -92,6 +92,7 @@ export function compile(
     slots: slots.size,
     head,
     negated,
+    atoms,
     stratum,
     seeds,
   };

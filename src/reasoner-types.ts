@@ -70,6 +70,11 @@ export interface ReasonerOptions {
   readonly rules?: readonly CustomRule[];
   /** limits bound what the reasoner may use. There are none by default. */
   readonly limits?: ReasonerLimits;
+  /**
+   * trace records why each fact holds, for {@link Reasoner.explain}. It takes
+   * memory for every fact, and `retract` then recomputes the whole closure.
+   */
+  readonly trace?: boolean;
 }
 
 /** CoreInconsistency is an inconsistency before its graph is known. */

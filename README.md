@@ -127,7 +127,7 @@ reasoner.addRule(anotherRule); // also fine after run(); recomputes once
   run), because a custom rule can relate any triples.
 - An invalid rule throws an `Error`: unbound head variable, empty body, no head
   and no `inconsistent`, a literal or blank-node head predicate, a duplicate
-  name, or a name that is an OWL 2 RL rule name.
+  name, or a name that is an OWL 2 RL rule name, `asserted` or `same-as`.
 
 ### Negation
 
@@ -173,6 +173,42 @@ const { removed } = reasoner.update([], [approval]); // removed has the block
   returns only what was added and `retract` only what was removed.
 - One pattern is negated at a time. For "no approval by a manager", derive that
   fact with a rule and negate it.
+
+## Proofs
+
+With `trace: true`, the reasoner records why each fact holds. `explain` returns
+the steps from the asserted triples to one triple, and `checkProof` verifies
+them without the engine's joins or indexes.
+
+```ts
+import { checkProof, Reasoner } from "@wazootech/reasoner";
+
+const reasoner = new Reasoner({ rules, trace: true });
+reasoner.add(asserted);
+
+const proof = reasoner.explain(pay, type, Blocked);
+// proof.steps: { rule, premises, conclusion, absent } for each inference
+checkProof(proof, { asserted, rules, closure: [...reasoner.closure()] });
+// { valid: true, conclusion } or { valid: false, step, reason }
+```
+
+- `explainInconsistency(report)` proves one of `inconsistencies()`.
+- A proof takes every graph together and does not name graphs. Only the first
+  derivation found of each fact is kept.
+- `checkProof` shares the rule table with the engine and nothing about how the
+  engine evaluates it. It can't tell whether `asserted` is true, or whether the
+  `closure` it judges absence against is complete. Check the conclusion is the
+  one you asked about.
+- Pass the `closure()` of the `"complete"` view. It lists no triple with a
+  blank-node predicate, so a custom rule with a wildcard predicate under `not`
+  can't be checked against those.
+- A proof that uses `owl:sameAs` between datatype IRIs, or on a term a rule
+  names a generated term after, may pass for a name the engine did not choose.
+- A proof can be saved as JSON and checked later, with the same `rules`,
+  `asserted` and `closure`. Terms read from JSON have no `equals` method.
+- Tracing about doubles the time of a run and takes memory for every fact. With
+  it, `retract` recomputes the whole closure. Without it there is no
+  measurable cost.
 
 ## Limits
 
@@ -220,7 +256,7 @@ few seconds. The quads you give aren't limited, so check their number and size f
   `--graph-stride 1`); exits 1 on a new failure class. CI runs 1000 seeds (about
   7 s); a nightly workflow runs 5000.
   Rules with negation are checked against a SPARQL `NOT EXISTS` oracle on a
-  fifth as many seeds.
+  fifth as many seeds. A tenth of the seeds also check a proof of every triple.
 - `bun run bench`: closure time and memory on synthetic graphs
   (`--sizes 1e3,1e4,1e5 --profile plain|equality`).
 
