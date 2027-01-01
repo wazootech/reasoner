@@ -204,6 +204,8 @@ checkProof(proof, { asserted, rules, closure: [...reasoner.closure()] });
   can't be checked against those.
 - A proof that uses `owl:sameAs` between datatype IRIs, or on a term a rule
   names a generated term after, may pass for a name the engine did not choose.
+- A proof can be saved as JSON and checked later, with the same `rules`,
+  `asserted` and `closure`. Terms read from JSON have no `equals` method.
 - Tracing about doubles the time of a run and takes memory for every fact. With
   it, `retract` recomputes the whole closure. Without it there is no
   measurable cost.

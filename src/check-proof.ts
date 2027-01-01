@@ -8,6 +8,7 @@ import { AXIOMS, OWL2RL_RULES, TRIPLE } from "@/owl2rl/rules.ts";
 import type { Proof, ProofFact } from "@/proof.ts";
 import { presence } from "@/proof-absence.ts";
 import { matchRule } from "@/proof-match.ts";
+import { readProof } from "@/proof-read.ts";
 import { renamable } from "@/proof-minted.ts";
 import { Sameness } from "@/proof-sameness.ts";
 import type { Rule, Variable } from "@/rule.ts";
@@ -34,6 +35,10 @@ export type CheckResult =
   | { readonly valid: false; readonly step: number; readonly reason: string };
 
 export function checkProof(proof: Proof, options: CheckOptions): CheckResult {
+  const steps = readProof(proof);
+  if (typeof steps === "number") {
+    return { valid: false, step: steps, reason: "malformed step" };
+  }
   const sameness = new Sameness();
   const key = (terms: readonly Term[]) =>
     terms.map((t) => sameness.id(t)).join(" ");
@@ -49,7 +54,7 @@ export function checkProof(proof: Proof, options: CheckOptions): CheckResult {
   const absences: { step: number; pattern: readonly (Term | Variable)[] }[] =
     [];
   const minted: { step: number; terms: readonly Term[] }[] = [];
-  for (const [index, step] of proof.steps.entries()) {
+  for (const [index, step] of steps.entries()) {
     const invalid = (reason: string): CheckResult => ({
       valid: false,
       step: index,
@@ -57,7 +62,7 @@ export function checkProof(proof: Proof, options: CheckOptions): CheckResult {
     });
     const premises = step.premises.map((p) =>
       Number.isInteger(p) && p >= 0 && p < index
-        ? proof.steps[p]!.conclusion
+        ? steps[p]!.conclusion
         : undefined,
     );
     if (premises.includes(undefined)) return invalid("premise is not earlier");
@@ -89,7 +94,7 @@ export function checkProof(proof: Proof, options: CheckOptions): CheckResult {
     }
     sameness.learn(conclusion);
   }
-  const last = proof.steps.at(-1);
+  const last = steps.at(-1);
   if (last === undefined) return { valid: false, step: 0, reason: "empty" };
   if (minted.length > 0) {
     if (closure === undefined) {
@@ -116,7 +121,7 @@ export function checkProof(proof: Proof, options: CheckOptions): CheckResult {
     ...asserted,
     ...AXIOMS,
     ...closure,
-    ...proof.steps
+    ...steps
       .filter((s) => s.conclusion.relation === TRIPLE)
       .map((s) => s.conclusion.terms),
   ];
