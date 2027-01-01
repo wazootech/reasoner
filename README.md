@@ -129,6 +129,51 @@ reasoner.addRule(anotherRule); // also fine after run(); recomputes once
   and no `inconsistent`, a literal or blank-node head predicate, a duplicate
   name, or a name that is an OWL 2 RL rule name.
 
+### Negation
+
+A `{ not: pattern }` premise holds when no triple of the closure matches it.
+This rule blocks an action that nothing approves:
+
+```ts
+import { Reasoner, variables } from "@wazootech/reasoner";
+
+const { act, _approval } = variables();
+const reasoner = new Reasoner({
+  rules: [
+    {
+      name: "unapproved",
+      body: [[act, type, Action], { not: [_approval, approves, act] }],
+      head: [[act, type, Blocked]],
+    },
+  ],
+});
+reasoner.add(quads);
+reasoner.has(pay, type, Blocked); // true
+
+const { removed } = reasoner.update([], [approval]); // removed has the block
+```
+
+- A variable that only a negated pattern uses means "any term". Its name must
+  start with `_`, so that a misspelled variable is an error, not a wildcard.
+- Absence is judged after everything the pattern depends on is derived.
+  `not [x, sameAs, y]` holds only when `x` and `y` are not known to be the same
+  term. Every term is the same as itself, so a wildcard there is an error.
+- Absence is judged against every graph, in both graph modes: an approval in any
+  graph counts. Check who can write to the graphs you reason over.
+- A rule set where what a rule requires to be absent depends on what it derives
+  throws an `Error` when it is registered. A rule with negation can't derive
+  `owl:sameAs`.
+- OWL axioms in the data can link predicates that the rules don't. If that
+  breaks the order, the call throws `ReasonerStratificationError` and the
+  reasoner can't be used after it: it never returns an answer that depends on
+  the order of the facts. It can also reject data that another order would
+  have handled.
+- A change can withdraw facts as well as add them, so with such a rule every
+  change recomputes the whole closure. Use `update` to get both lists: `extend`
+  returns only what was added and `retract` only what was removed.
+- One pattern is negated at a time. For "no approval by a manager", derive that
+  fact with a rule and negate it.
+
 ## Limits
 
 OWL 2 RL can entail far more than it is given. Set `limits` to bound that:
@@ -174,6 +219,8 @@ few seconds. The quads you give aren't limited, so check their number and size f
   graphs-retract-partial; the graph modes run on every third seed unless
   `--graph-stride 1`); exits 1 on a new failure class. CI runs 1000 seeds (about
   7 s); a nightly workflow runs 5000.
+  Rules with negation are checked against a SPARQL `NOT EXISTS` oracle on a
+  fifth as many seeds.
 - `bun run bench`: closure time and memory on synthetic graphs
   (`--sizes 1e3,1e4,1e5 --profile plain|equality`).
 

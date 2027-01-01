@@ -1,6 +1,7 @@
 import type { Term } from "@rdfjs/types";
 import { dataFactory } from "@wazootech/sparql-engine/term";
 import { INCONSISTENCY, NONE, OWL2RL_RULES, TRIPLE } from "@/owl2rl/rules.ts";
+import { splitBody } from "@/rule-body.ts";
 import { atom, type Rule, type RuleArgument, Variable } from "@/rule.ts";
 
 /**
@@ -12,6 +13,11 @@ export type TriplePattern = readonly [
   predicate: RuleArgument,
   object: RuleArgument,
 ];
+
+/** NegatedPattern is a premise that holds when no triple matches `not`. */
+export interface NegatedPattern {
+  readonly not: TriplePattern;
+}
 
 /**
  * CustomRule is a Datalog-style rule over triples: for every way the `body`
@@ -28,8 +34,25 @@ export type TriplePattern = readonly [
  * };
  * ```
  *
+ * A `{ not: pattern }` premise holds when no triple of the closure matches, so
+ * "block unless approved" is:
+ *
+ * ```ts
+ * const { act, _approval } = variables();
+ * const unapproved: CustomRule = {
+ *   name: "unapproved",
+ *   body: [[act, type, Action], { not: [_approval, approves, act] }],
+ *   head: [[act, type, Blocked]],
+ * };
+ * ```
+ *
+ * A variable that occurs only in a negated pattern means "any term". Its name
+ * must start with `_`, so that a misspelled variable is an error and not a
+ * wildcard. Rules must be stratifiable: what a rule requires to be absent may
+ * not depend on what that rule derives.
+ *
  * A rule is valid when its `name` is non-empty and unique, `body` has at least
- * one pattern, it has a `head` pattern or an `inconsistent` list, every
+ * one pattern that is not negated, it has a `head` pattern or an `inconsistent` list, every
  * variable in `head` or `inconsistent` occurs in `body`, and every constant
  * predicate in `head` is a named node.
  */
@@ -39,8 +62,8 @@ export interface CustomRule {
    * differ from every OWL 2 RL rule name and every other custom rule name.
    */
   readonly name: string;
-  /** body is the premises; all must match for the rule to fire. */
-  readonly body: readonly TriplePattern[];
+  /** body is the premises; all must hold for the rule to fire. */
+  readonly body: readonly (TriplePattern | NegatedPattern)[];
   /** head is the triples derived for each match. May be empty. */
   readonly head?: readonly TriplePattern[];
   /**
@@ -117,11 +140,7 @@ export function compileCustomRule(
       fail(`${where} has an invalid ${POSITIONS[i]} (${describe(arg)})`);
     });
   };
-  const bound = new Set<Variable>();
-  for (const [index, pattern] of rule.body.entries()) {
-    check(pattern, "body", index);
-    for (const arg of pattern) if (arg instanceof Variable) bound.add(arg);
-  }
+  const { positive, negated, bound } = splitBody(rule.body, check, fail);
   const needBound = (arg: RuleArgument) => {
     if (arg instanceof Variable && !bound.has(arg)) {
       fail(`unbound head variable ?${arg.name} (it must occur in the body)`);
@@ -155,9 +174,11 @@ export function compileCustomRule(
     while (padded.length < 5) padded.push(NONE);
     heads.push(atom(INCONSISTENCY, dataFactory.literal(rule.name), ...padded));
   }
+  const lower = ([s, p, o]: TriplePattern) => atom(TRIPLE, s, p, o);
   return {
     name: rule.name,
-    body: rule.body.map(([s, p, o]) => atom(TRIPLE, s, p, o)),
+    body: positive.map(lower),
     head: heads,
+    ...(negated.length > 0 && { negated: negated.map(lower) }),
   };
 }

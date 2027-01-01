@@ -26,6 +26,9 @@ export interface CompiledRule {
   readonly name: string;
   readonly slots: number;
   readonly head: readonly CompiledAtom[];
+  readonly negated: readonly CompiledAtom[];
+  /** stratum is 0 for a rule that always runs; see `stratify`. */
+  readonly stratum: number;
   /** plans[i] joins the rest of the body after seeding body atom `atoms[i]`. */
   readonly seeds: readonly Seed[];
 }

@@ -55,6 +55,11 @@ export interface Rule {
   readonly name: string;
   readonly body: readonly BodyPattern[];
   readonly head: readonly AtomPattern[];
+  /**
+   * negated are patterns that must match no fact for the rule to fire. A
+   * variable the body does not bind matches anything.
+   */
+  readonly negated?: readonly AtomPattern[];
 }
 
 /** atom builds an {@link AtomPattern}. */
