@@ -1,10 +1,12 @@
 import type { NegatedPattern, TriplePattern } from "@/custom-rule.ts";
+import { OWL } from "@/owl2rl/vocabulary.ts";
 import { Variable } from "@/rule.ts";
 
 /**
  * splitBody checks a custom rule's premises and parts them into the positive
  * ones and the negated ones. A variable only negated patterns use must be
- * marked a wildcard with `_` and stay within one of them.
+ * marked a wildcard with `_` and stay within one of them. A negated pattern that
+ * can never hold is refused too, because its rule would silently never fire.
  */
 export function splitBody(
   body: readonly (TriplePattern | NegatedPattern)[],
@@ -47,6 +49,14 @@ export function splitBody(
         fail(`?${arg.name} is shared by two negated patterns but never bound`);
       }
       wildcards.set(arg, index);
+    }
+    const [s, p, o] = pattern;
+    const open = [s, o].some((arg) => wildcards.has(arg as Variable));
+    if (!(p instanceof Variable) && OWL.sameAs.equals(p) && (open || s === o)) {
+      fail(
+        `negated body pattern ${index + 1} never holds, ` +
+          `because every term is owl:sameAs itself`,
+      );
     }
   }
   return { positive, negated: negatedAt.map(([pattern]) => pattern), bound };
